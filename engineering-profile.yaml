@@ -1,0 +1,11 @@
+language: go
+kind: service
+persistence: sqlite
+network: inbound
+concurrency: in-process
+frontend: embedded
+components: single
+tenancy: single
+replicas: 1
+ai: none
+pii: true

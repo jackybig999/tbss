@@ -1,0 +1,212 @@
+package api
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// SetupRouter 路由装配与中间件挂载总入口（支持本地磁盘与嵌入式 FS 单二进制双模）
+func SetupRouter(publicDir string, embedded ...fs.FS) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(CORSMiddleware())
+	r.Use(GzipMiddleware())
+
+	api := r.Group("/api")
+	{
+		api.GET("/health", HandleHealth)
+		api.GET("/config", HandleConfig)
+
+		// 测算核心接口
+		calc := api.Group("/calculation")
+		{
+			calc.POST("/result", HandleCalculationResult)
+			calc.POST("/full", HandleCalculationFull)
+			calc.GET("/huangji", HandleHuangJi)
+			calc.POST("/calibrate", HandleCalibrate)
+		}
+		api.POST("/calculate", HandleCalculationResult)
+
+		// 坤集表数据与匹配
+		kj := api.Group("/kunji")
+		{
+			kj.GET("/tables", HandleKunjiTables)
+			kj.GET("/table/:name", HandleKunjiTableByName)
+			kj.GET("/lookup", HandleKunjiLookup)
+		}
+
+		// 条文与规则查询
+		api.GET("/tiaowen/:no", HandleGetTiaowen)
+		api.GET("/tiarticles/:no", HandleGetTiaowen)
+		api.GET("/tiarticles", HandleGetTiaowenList)
+		api.GET("/rules/:key", HandleGetRuleByKey)
+
+		// 兼容测算记录
+		cs := api.Group("/cs")
+		{
+			cs.GET("/guest-records", HandleAdminGuestRecords)
+		}
+
+		// 认证服务
+		auth := api.Group("/auth")
+		{
+			auth.POST("/user/register", HandleUserRegister)
+			auth.POST("/user/login", HandleUserLogin)
+			auth.POST("/admin/login", HandleAdminLogin)
+			auth.GET("/user/profile", AuthMiddleware("user"), HandleUserProfile)
+			auth.GET("/me", HandleAuthMe)
+			auth.POST("/change-password", HandleChangePassword)
+		}
+
+		// 注册用户个人档案与测算记录 (必须用户登录)
+		user := api.Group("/user")
+		{
+			user.Use(AuthMiddleware("user"))
+			user.POST("/record", HandleUserRecordPost)
+			user.GET("/records", HandleUserRecordsGet)
+			user.GET("/records/:id", HandleUserRecordById)
+		}
+
+		// 中台管理中心 (严格隔离：必须管理员权限登录！)
+		admin := api.Group("/admin")
+		{
+			admin.Use(AuthMiddleware("admin"))
+			admin.GET("/stats", HandleAdminStats)
+			admin.GET("/system-arch", HandleAdminSystemArch)
+			admin.GET("/users", HandleAdminUsers)
+			admin.DELETE("/user/:id", HandleAdminDeleteUser)
+			admin.GET("/admins", HandleAdminAdminsList)
+			admin.POST("/admins", HandleAdminCreateAdmin)
+			admin.PATCH("/admins/:id/role", HandleAdminUpdateRole)
+			admin.DELETE("/admins/:id", HandleAdminDeleteAdmin)
+
+			// 注册用户测算记录：查询、单条删除、批量删除
+			admin.GET("/records/user", HandleAdminUserRecords)
+			admin.DELETE("/record/user/:id", HandleAdminDeleteUserRecord)
+			admin.POST("/records/user/batch-delete", HandleAdminBatchDeleteUserRecords)
+
+			// 游客测算记录：查询、单条删除、批量删除
+			admin.GET("/records/guest", HandleAdminGuestRecords)
+			admin.DELETE("/record/guest/:id", HandleAdminDeleteGuestRecord)
+			admin.POST("/records/guest/batch-delete", HandleAdminBatchDeleteGuestRecords)
+
+			// 规则与条文浏览
+			admin.GET("/tb-rules", HandleAdminTbRules)
+			admin.GET("/tb-articles", HandleAdminTbArticles)
+			admin.GET("/zw-rules", HandleAdminZwRules)
+			admin.GET("/zw-articles", HandleAdminZwArticles)
+			admin.GET("/ml-rules", HandleAdminMlRules)
+			admin.GET("/calibrations", HandleAdminCalibrations)
+
+			// 数据库可视化浏览器
+			admin.GET("/db/databases", HandleAdminDbList)
+			admin.GET("/db/tables/:db", HandleAdminDbTables)
+			admin.GET("/db/schema/:db/:table", HandleAdminDbSchema)
+			admin.GET("/db/data/:db/:table", HandleAdminDbData)
+			admin.POST("/db/sql/:db", HandleAdminDbSql)
+			admin.PATCH("/db/update/:db/:table/:id", HandleAdminDbUpdate)
+			admin.DELETE("/db/delete/:db/:table/:id", HandleAdminDbDelete)
+		}
+	}
+
+	// 根路径健康检查
+	r.GET("/health", HandleHealth)
+
+	// 静态文件与 SPA 路由挂载（双模支持：本地磁盘热重载优先，嵌入式 FS 单二进制兜底）
+	var embedFS fs.FS
+	if len(embedded) > 0 && embedded[0] != nil {
+		embedFS = embedded[0]
+	}
+
+	hasDisk := false
+	if info, err := os.Stat(publicDir); err == nil && info.IsDir() {
+		hasDisk = true
+	}
+
+	if hasDisk || embedFS != nil {
+		serveFile := func(c *gin.Context, filename string, isHTML bool) {
+			if isHTML {
+				c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+			} else {
+				c.Header("Cache-Control", "public, max-age=86400")
+			}
+			if hasDisk {
+				diskPath := filepath.Join(publicDir, filepath.Clean(filename))
+				if info, err := os.Stat(diskPath); err == nil && !info.IsDir() {
+					c.File(diskPath)
+					return
+				}
+			}
+			if embedFS != nil {
+				cleanName := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filename)), "/")
+				if f, err := embedFS.Open(cleanName); err == nil {
+					_ = f.Close()
+					c.FileFromFS("/"+cleanName, http.FS(embedFS))
+					return
+				}
+			}
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "文件不存在"})
+		}
+
+		if hasDisk {
+			r.Static("/static", publicDir)
+		} else if embedFS != nil {
+			r.StaticFS("/static", http.FS(embedFS))
+		}
+
+		r.GET("/admin", func(c *gin.Context) {
+			serveFile(c, "admin.html", true)
+		})
+		r.GET("/calibrate", func(c *gin.Context) {
+			serveFile(c, "calibrate.html", true)
+		})
+		r.GET("/calibrate.html", func(c *gin.Context) {
+			serveFile(c, "calibrate.html", true)
+		})
+
+		r.NoRoute(func(c *gin.Context) {
+			path := c.Request.URL.Path
+			if strings.HasPrefix(path, "/api/") {
+				c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "接口不存在"})
+				return
+			}
+			if path == "/admin" || path == "/admin/" {
+				serveFile(c, "admin.html", true)
+				return
+			}
+			if path == "/calibrate" || path == "/calibrate.html" {
+				serveFile(c, "calibrate.html", true)
+				return
+			}
+			reqPath := strings.TrimPrefix(filepath.Clean(path), "/")
+			if reqPath != "" && reqPath != "." {
+				if hasDisk {
+					fPath := filepath.Join(publicDir, reqPath)
+					if info, err := os.Stat(fPath); err == nil && !info.IsDir() {
+						isHTML := strings.HasSuffix(strings.ToLower(reqPath), ".html")
+						serveFile(c, reqPath, isHTML)
+						return
+					}
+				}
+				if embedFS != nil {
+					cleanName := strings.TrimPrefix(filepath.ToSlash(reqPath), "/")
+					if f, err := embedFS.Open(cleanName); err == nil {
+						_ = f.Close()
+						isHTML := strings.HasSuffix(strings.ToLower(cleanName), ".html")
+						serveFile(c, cleanName, isHTML)
+						return
+					}
+				}
+			}
+			serveFile(c, "index.html", true)
+		})
+	}
+
+	return r
+}

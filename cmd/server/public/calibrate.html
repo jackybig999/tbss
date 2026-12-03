@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>铁板神数 - 坤集考刻定分</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
+        button { background: #0066cc; color: white; padding: 12px 24px; border: none; font-size: 16px; cursor: pointer; }
+        button:hover { background: #0055aa; }
+        button:disabled { background: #999; }
+        .result { margin-top: 30px; padding: 20px; background: #f5f5f5; border-radius: 8px; }
+        .error { color: red; }
+        .success { color: green; }
+        .loading { color: #666; }
+        .check { margin: 6px 0; }
+    </style>
+</head>
+<body>
+    <h1>铁板坤集考刻定分</h1>
+    <p>与皇极分家。六亲走坤集，不拿附录P号去对坤集号。</p>
+    <form id="calibrateForm">
+        <div class="form-group">
+            <label>出生年月日时（公历）</label>
+            <input type="number" id="year" placeholder="年" value="1988" required>
+            <input type="number" id="month" placeholder="月" value="6" required>
+            <input type="number" id="day" placeholder="日" value="15" required>
+            <input type="number" id="hour" placeholder="时" value="14" required>
+        </div>
+        <div class="form-group">
+            <label>性别</label>
+            <select id="gender">
+                <option value="男" selected>男</option>
+                <option value="女">女</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>父亲生肖</label>
+            <input type="text" id="fatherZodiac" placeholder="例如：龙" value="龙">
+        </div>
+        <div class="form-group">
+            <label>母亲生肖</label>
+            <input type="text" id="motherZodiac" placeholder="例如：鸡" value="鸡">
+        </div>
+        <div class="form-group">
+            <label>兄弟人数</label>
+            <input type="number" id="siblings" placeholder="例如：3" value="3">
+        </div>
+        <div class="form-group">
+            <label>配偶生肖（可选）</label>
+            <input type="text" id="spouseZodiac" placeholder="例如：蛇">
+        </div>
+        <button type="submit" id="submitBtn">开始考刻</button>
+    </form>
+    <div id="result" class="result" style="display:none;"></div>
+    <script>
+        const form = document.getElementById('calibrateForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const resultDiv = document.getElementById('result');
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            submitBtn.disabled = true;
+            submitBtn.textContent = '考刻中...';
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<p class="loading">正在考刻...</p>';
+            const facts = {
+                birthTime: {
+                    year: parseInt(document.getElementById('year').value, 10),
+                    month: parseInt(document.getElementById('month').value, 10),
+                    day: parseInt(document.getElementById('day').value, 10),
+                    hour: parseInt(document.getElementById('hour').value, 10)
+                },
+                gender: document.getElementById('gender').value || '男',
+                fatherZodiac: document.getElementById('fatherZodiac').value || null,
+                motherZodiac: document.getElementById('motherZodiac').value || null,
+                spouseZodiac: document.getElementById('spouseZodiac').value || null,
+                siblings: document.getElementById('siblings').value ? Number(document.getElementById('siblings').value) : null
+            };
+            try {
+                const res = await fetch('/api/calculation/calibrate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(facts)
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    resultDiv.innerHTML = '<p class="error">失败：' + (data.error || data.message) + '</p>';
+                    return;
+                }
+                const checks = ((data.qinqi && data.qinqi.checks) || []).map(c =>
+                    '<div class="check">' + c.item + ' → ' + (c.number || '') + ' ' + (c.text || '') + (c.matched ? ' ✓' : '') + '</div>'
+                ).join('');
+                const locks = ((data.keLock && data.keLock.locks) || []).map(c =>
+                    '<div class="check">' + c.item + ' ' + (c.method || '') + (c.matched ? ' ✓' : ' 未锁') + '</div>'
+                ).join('');
+                resultDiv.innerHTML =
+                    '<h3 class="success">坤集 ' + (data.keHits || '') + ' ／ 考刻锁 ' + (data.keLockHits || '') + '</h3>' +
+                    '<p>可信度：' + data.confidence + '（' + data.confidenceLevel + '）</p>' +
+                    '<p>' + (data.note || '') + '</p>' +
+                    '<h4>六亲</h4>' + checks +
+                    '<h4>考刻锁</h4>' + locks +
+                    '<p>直查是生肖对表。锁刻只认初刻、一步加减 10、30、50，或对宫。母鸡可以直查到 10055，但不是从辰年初刻一步走到，所以不锁时刻。</p>';
+            } catch (err) {
+                resultDiv.innerHTML = '<p class="error">请求失败：' + err.message + '</p>';
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '开始考刻';
+            }
+        });
+    </script>
+</body>
+</html>

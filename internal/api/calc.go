@@ -1,0 +1,570 @@
+package api
+
+import (
+	cryptorand "crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"tbgo/internal/engine"
+	"tbgo/internal/storage"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// SafeGo 派生带 panic 捕获保护的安全后台协程，防止后台崩溃击穿主进程
+func SafeGo(fn func()) {
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[PANIC RECOVER] 异步后台协程异常: %v", r)
+			}
+		}()
+		fn()
+	}()
+}
+
+type CalcRequest struct {
+	Year         int    `json:"year"`
+	Month        int    `json:"month"`
+	Day          int    `json:"day"`
+	Hour         int    `json:"hour"`
+	Minute       int    `json:"minute"`
+	Gender       string `json:"gender"`
+	Age          int    `json:"age"`
+	BenMing      int    `json:"benMing"`
+	FatherZodiac string `json:"fatherZodiac"`
+	MotherZodiac string `json:"motherZodiac"`
+	Siblings     *int   `json:"siblings"`
+	Brothers     []any  `json:"brothers"`
+	ChildZodiac  string `json:"childZodiac"`
+	ChildSex     string `json:"childSex"`
+	SpouseZodiac string `json:"spouseZodiac"`
+	LunarMonth   int    `json:"lunarMonth"`
+	LunarDay     int    `json:"lunarDay"`
+	IsLeap       bool   `json:"isLeap"`
+	QueryTime    string `json:"queryTime"`
+	FuSang       string `json:"fu_sang"`
+	MuSang       string `json:"mu_sang"`
+	BrothersN    *int   `json:"brothers_n"`
+	WifeAlive    string `json:"wife_alive"`
+	SonsN        *int   `json:"sons_n"`
+	DaughtersN   *int   `json:"daughters_n"`
+	ChildCount   *int   `json:"child_count"`
+}
+
+func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
+	var req CalcRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return nil, fmt.Errorf("请求格式错误: %v", err)
+	}
+	if req.Year < 1000 || req.Year > 3000 {
+		return nil, fmt.Errorf("年份无效(1000-3000)")
+	}
+	if req.Month < 1 || req.Month > 12 {
+		return nil, fmt.Errorf("月份无效(1-12)")
+	}
+	if req.Day < 1 || req.Day > 31 {
+		return nil, fmt.Errorf("日期无效(1-31)")
+	}
+	if req.Hour < 0 || req.Hour >= 24 {
+		return nil, fmt.Errorf("时辰无效(0-23)")
+	}
+	if req.Gender != "男" && req.Gender != "女" {
+		return nil, fmt.Errorf("性别必须是 男 或 女")
+	}
+	return &req, nil
+}
+
+func generateSessionId() string {
+	b := make([]byte, 16)
+	if _, err := cryptorand.Read(b); err != nil {
+		return fmt.Sprintf("guest_%d", time.Now().UnixNano())
+	}
+	return fmt.Sprintf("guest_%x", b)
+}
+
+func buildQinqiBlock(sizhu engine.SiZhu, req *CalcRequest) map[string]any {
+	gender := req.Gender
+	chu := engine.ChuKeFromSizhu(sizhu, gender)
+	facts := engine.KaokeFacts{
+		FatherZodiac: req.FatherZodiac,
+		MotherZodiac: req.MotherZodiac,
+		Siblings:     req.Siblings,
+		Brothers:     req.Brothers,
+		ChildZodiac:  req.ChildZodiac,
+		ChildSex:     req.ChildSex,
+		SpouseZodiac: req.SpouseZodiac,
+		FuSang:       req.FuSang,
+		MuSang:       req.MuSang,
+		BrothersN:    req.BrothersN,
+		WifeAlive:    req.WifeAlive,
+		SonsN:        req.SonsN,
+		DaughtersN:   req.DaughtersN,
+		ChildCount:   req.ChildCount,
+	}
+	hasFacts := facts.FatherZodiac != "" || facts.MotherZodiac != "" || facts.Siblings != nil ||
+		len(facts.Brothers) > 0 || facts.ChildZodiac != "" || facts.SpouseZodiac != "" || facts.BrothersN != nil
+
+	fArt := engine.ArticleLite(0)
+	if chu.Father != nil {
+		fArt = engine.ArticleLite(chu.Father.Number)
+	}
+	mArt := engine.ArticleLite(0)
+	if chu.Mother != nil {
+		mArt = engine.ArticleLite(chu.Mother.Number)
+	}
+	sArt := engine.ArticleLite(0)
+	if chu.Spouse != nil {
+		sArt = engine.ArticleLite(chu.Spouse.Number)
+	}
+	sonArt := engine.ArticleLite(0)
+	if chu.Son != nil {
+		sonArt = engine.ArticleLite(chu.Son.Number)
+	}
+	dauArt := engine.ArticleLite(0)
+	if chu.Daughter != nil {
+		dauArt = engine.ArticleLite(chu.Daughter.Number)
+	}
+
+	item := func(row *engine.KunjiHit, art *engine.ArticleLiteView) map[string]any {
+		if row == nil {
+			return nil
+		}
+		res := map[string]any{
+			"number": row.Number,
+			"table":  row.TableName,
+		}
+		if art != nil {
+			res["text"] = art.OriginalText
+		}
+		return res
+	}
+
+	qinGua := engine.QinGuaFromSizhu(sizhu, req.Year, gender)
+	slim := func(g *engine.PillarGuaItem) map[string]any {
+		if g == nil {
+			return nil
+		}
+		return map[string]any{
+			"pillar": g.Pillar,
+			"gua":    g.FullName,
+			"shang":  g.Shang,
+			"xia":    g.Xia,
+		}
+	}
+
+	res := map[string]any{
+		"system": "铁板坤集 + 大公开12.1单柱起卦",
+		"note":   chu.Note,
+		"chuKe": map[string]any{
+			"nianZhi":  chu.NianZhi,
+			"yueZhi":   chu.YueZhi,
+			"riZhi":    chu.RiZhi,
+			"shiZhi":   chu.ShiZhi,
+			"father":   item(chu.Father, fArt),
+			"mother":   item(chu.Mother, mArt),
+			"spouse":   item(chu.Spouse, sArt),
+			"son":      item(chu.Son, sonArt),
+			"daughter": item(chu.Daughter, dauArt),
+		},
+		"pillarGua": map[string]any{
+			"fumu":    slim(qinGua.Fumu),
+			"xiongdi": slim(qinGua.Xiongdi),
+			"fuqi":    slim(qinGua.Fuqi),
+			"zinv":    slim(qinGua.Zinv),
+		},
+	}
+	if hasFacts {
+		res["checks"] = engine.VerifyQinFacts(sizhu, gender, facts)
+		res["keLock"] = engine.LockKeByKunji(sizhu, gender, facts)
+	}
+	return res
+}
+
+func HandleCalculationResult(c *gin.Context) {
+	req, err := parseCalcRequest(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+
+	calcResult := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
+	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
+	facts := engine.KaokeFacts{
+		FatherZodiac: req.FatherZodiac,
+		MotherZodiac: req.MotherZodiac,
+		Siblings:     req.Siblings,
+		Brothers:     req.Brothers,
+		ChildZodiac:  req.ChildZodiac,
+		ChildSex:     req.ChildSex,
+		SpouseZodiac: req.SpouseZodiac,
+		FuSang:       req.FuSang,
+		MuSang:       req.MuSang,
+		BrothersN:    req.BrothersN,
+		WifeAlive:    req.WifeAlive,
+		SonsN:        req.SonsN,
+		DaughtersN:   req.DaughtersN,
+		ChildCount:   req.ChildCount,
+	}
+
+	tw := engine.AssembleTiaowen(calcResult.Sizhu, &calcResult.GuaInfo, engine.AssemblyExtra{
+		Gender:      req.Gender,
+		Facts:       facts,
+		Age:         req.Age,
+		BenMing:     req.BenMing,
+		ZhiYun:      calcResult.ZhiYun,
+		InputYear:   req.Year,
+		InputMonth:  req.Month,
+		InputDay:    req.Day,
+		InputHour:   req.Hour,
+		InputMinute: req.Minute,
+		LunarMonth:  req.LunarMonth,
+		LunarDay:    req.LunarDay,
+		IsLeap:      req.IsLeap,
+		QueryTime:   req.QueryTime,
+		Qinqi:       qinqi,
+	})
+
+	hj := engine.CalculateHuangJi(calcResult.Sizhu, req.Age)
+
+	// 1. 同步提前提取上下文参数，坚决杜绝异步协程 Context 逃逸与数据竞争
+	token := c.GetHeader("Authorization")
+	var username string
+	if strings.HasPrefix(token, "Bearer ") {
+		if claims, err := storage.VerifyToken(token[7:]); err == nil && claims.Type == "user" {
+			username = claims.Username
+		}
+	}
+	sessionId := c.GetHeader("x-session-id")
+	if sessionId == "" {
+		sessionId = generateSessionId()
+	}
+	ip := c.ClientIP()
+	hash := sha256.Sum256([]byte(ip))
+	ipHash := hex.EncodeToString(hash[:8])
+
+	dateStr := fmt.Sprintf("%04d-%02d-%02d", req.Year, req.Month, req.Day)
+	timeStr := fmt.Sprintf("%02d:%02d", req.Hour, req.Minute)
+	sizhuBytes, _ := json.Marshal(calcResult.Sizhu)
+	nosBytes, _ := json.Marshal(map[string]any{
+		"mingPan": tw.MingPan.TiaowenNos,
+		"liuNian": tw.LiuNian.TiaowenNos,
+	})
+	resBytes, _ := json.Marshal(map[string]any{
+		"year": req.Year, "month": req.Month, "day": req.Day,
+		"hour": req.Hour, "minute": req.Minute, "gender": req.Gender,
+		"mingPan_count": len(tw.MingPan.TiaowenList),
+		"liuNian_count": len(tw.LiuNian.TiaowenList),
+	})
+	reqGender := req.Gender
+	guaName := calcResult.GuaInfo.Name
+	ytYao := calcResult.YuanTang.Yao
+	yuanHui := hj.Detail.YuanHui
+
+	// 2. 异步持久化存储 (SafeGo 保护，完全基于已解耦的值类型副本)
+	SafeGo(func() {
+		if username != "" {
+			_, _ = storage.UserDB.Exec(`
+				INSERT INTO usercs (username, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`, username, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes))
+		} else {
+			_, _ = storage.UserDB.Exec(`
+				INSERT INTO othercs (session_id, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json, ip_hash)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`, sessionId, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes), ipHash)
+		}
+	})
+
+	// 同时在顶层与 tiaowen 层提供字段，确保管理后台全步骤推导和用户端无差别解析
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"input":           calcResult.Input,
+			"lunar":           calcResult.Lunar,
+			"sizhu":           calcResult.Sizhu,
+			"baziNums":        calcResult.BaziNums,
+			"tianShu":         calcResult.TianShu,
+			"diShu":           calcResult.DiShu,
+			"tianGua":         calcResult.TianGua,
+			"diGua":           calcResult.DiGua,
+			"nianYang":        calcResult.NianYang,
+			"shiChen":         calcResult.ShiChen,
+			"guaInfo":         calcResult.GuaInfo,
+			"pillarGua":       calcResult.PillarGua,
+			"yuanTang":        calcResult.YuanTang,
+			"xianTianLines":   calcResult.XianTianLines,
+			"houTianLines":    calcResult.HouTianLines,
+			"houTianName":     calcResult.HouTianName,
+			"houTianFullName": calcResult.HouTianFullName,
+			"huNei":           calcResult.HuNei,
+			"huWai":           calcResult.HuWai,
+			"huNeiLines":      calcResult.HuNeiLines,
+			"huWaiLines":      calcResult.HuWaiLines,
+			"huGuaHe":         calcResult.HuGuaHe,
+			"shiYing":         calcResult.ShiYing,
+			"nayinInfo":       calcResult.NayinInfo,
+			"zhiYun":          calcResult.ZhiYun,
+			"yaoHours":        calcResult.YaoHours,
+			"jiaze":           calcResult.Jiaze,
+			"huangJi": gin.H{
+				"system":    "皇极易数（独立·太玄）",
+				"yuan":      hj.Detail.Yuan,
+				"hui":       hj.Detail.Hui,
+				"yun":       hj.Detail.Yun,
+				"shi":       hj.Detail.Shi,
+				"heShu":     hj.Detail.YuanHui,
+				"yuanHui":   hj.Detail.YuanHui,
+				"yunShiRev": hj.Detail.YunShiRev,
+			},
+			"huangJiCalc": hj.Detail.Calc,
+			"qinqi":       qinqi,
+			"ming_pan":    tw.MingPan,
+			"yuan_flow":   tw.YuanFlow,
+			"liu_nian":    tw.LiuNian,
+			"liu_nian_14": tw.LiuNian14,
+			"tiaowen": gin.H{
+				"ming_pan":     tw.MingPan,
+				"yuan_flow":    tw.YuanFlow,
+				"liu_nian":     tw.LiuNian,
+				"liu_nian_14":  tw.LiuNian14,
+				"huangji":      tw.HuangJi,
+				"qinqi":        tw.Qinqi,
+				"kaoke_8ke":    tw.Kaoke8Ke,
+				"zhangchunlai": tw.ZhangChunlai,
+				"school_flag":  tw.SchoolFlag,
+			},
+		},
+	})
+}
+
+func HandleCalculationFull(c *gin.Context) {
+	HandleCalculationResult(c)
+}
+
+func HandleHuangJi(c *gin.Context) {
+	y, _ := strconv.Atoi(c.Query("year"))
+	m, _ := strconv.Atoi(c.Query("month"))
+	d, _ := strconv.Atoi(c.Query("day"))
+	h, _ := strconv.Atoi(c.Query("hour"))
+	mm, _ := strconv.Atoi(c.Query("minute"))
+	gender := c.DefaultQuery("gender", "男")
+	age, _ := strconv.Atoi(c.DefaultQuery("age", "0"))
+
+	if y < 1000 || m < 1 || d < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少公历年月日参数"})
+		return
+	}
+	calc := engine.CalculateFull(y, m, d, h, mm, gender)
+	res := engine.CalculateHuangJi(calc.Sizhu, age)
+	c.JSON(http.StatusOK, res)
+}
+
+type CalibrateReq struct {
+	Year         int    `json:"year"`
+	Month        int    `json:"month"`
+	Day          int    `json:"day"`
+	Hour         int    `json:"hour"`
+	Minute       int    `json:"minute"`
+	Gender       string `json:"gender"`
+	FatherZodiac string `json:"fatherZodiac"`
+	MotherZodiac string `json:"motherZodiac"`
+	SpouseZodiac string `json:"spouseZodiac"`
+	Siblings     *int   `json:"siblings"`
+	BirthTime    *struct {
+		Year   int `json:"year"`
+		Month  int `json:"month"`
+		Day    int `json:"day"`
+		Hour   int `json:"hour"`
+		Minute int `json:"minute"`
+	} `json:"birthTime"`
+}
+
+func HandleCalibrate(c *gin.Context) {
+	var req CalibrateReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	if req.BirthTime != nil {
+		if req.Year == 0 {
+			req.Year = req.BirthTime.Year
+		}
+		if req.Month == 0 {
+			req.Month = req.BirthTime.Month
+		}
+		if req.Day == 0 {
+			req.Day = req.BirthTime.Day
+		}
+		if req.Hour == 0 {
+			req.Hour = req.BirthTime.Hour
+		}
+		if req.Minute == 0 {
+			req.Minute = req.BirthTime.Minute
+		}
+	}
+	if req.Gender == "" {
+		req.Gender = "男"
+	}
+	if req.Year < 1000 || req.Month < 1 || req.Day < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少出生时间"})
+		return
+	}
+	calc := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
+	facts := engine.KaokeFacts{
+		FatherZodiac: req.FatherZodiac,
+		MotherZodiac: req.MotherZodiac,
+		Siblings:     req.Siblings,
+		SpouseZodiac: req.SpouseZodiac,
+	}
+	res := engine.CalibrateHuangJiAdjust(calc.Sizhu, req.Gender, facts)
+
+	// 保存到 calibration_records
+	userId := "guest"
+	if claimsVal, ok := c.Get("claims"); ok {
+		if cObj, ok := claimsVal.(*storage.CustomClaims); ok {
+			userId = cObj.Username
+		}
+	}
+	ptJson, _ := json.Marshal(map[string]any{
+		"year":   req.Year,
+		"month":  req.Month,
+		"day":    req.Day,
+		"hour":   req.Hour,
+		"minute": req.Minute,
+	})
+	adjVal := 0.0
+	if a, ok := res.AdjustValue.(float64); ok {
+		adjVal = a
+	} else if a, ok := res.AdjustValue.(int); ok {
+		adjVal = float64(a)
+	}
+	confVal := float64(res.Confidence)
+
+	SafeGo(func() {
+		_, _ = storage.UserDB.Exec(`
+			INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence)
+			VALUES (?, ?, ?, ?)
+		`, userId, string(ptJson), adjVal, confVal)
+	})
+
+	c.JSON(http.StatusOK, res)
+}
+
+func HandleKunjiTables(c *gin.Context) {
+	tables := engine.GetKunjiTables()
+	if tables == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "坤集数据未加载"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tables": tables})
+}
+
+func HandleKunjiTableByName(c *gin.Context) {
+	name := c.Param("name")
+	table := engine.GetKunjiTable(name)
+	if table == nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "未找到表: " + name})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "table": table})
+}
+
+func HandleKunjiLookup(c *gin.Context) {
+	table := c.Query("table")
+	key := c.Query("key")
+	exact := c.Query("exact") == "true"
+	if table == "" || key == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "table and key are required"})
+		return
+	}
+	hit := engine.KunjiLookup(table, key, exact)
+	if hit == nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "未找到匹配条文"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": hit})
+}
+
+func HandleGetTiaowen(c *gin.Context) {
+	noStr := c.Param("no")
+	no, err := strconv.Atoi(noStr)
+	if err != nil || no < 1001 || no > 13000 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效条文号(1001-13000)"})
+		return
+	}
+	art, ok := storage.GetArticleFromCache(no)
+	if !ok || art == nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "条文不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": art})
+}
+
+func HandleGetTiaowenList(c *gin.Context) {
+	category := c.Query("category")
+	limit := 30
+	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
+		limit = l
+	}
+	offset := 0
+	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
+		offset = o
+	}
+
+	list := storage.FilterArticles(category)
+	total := len(list)
+	if offset >= total {
+		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "total": total, "data": []storage.Article{}})
+		return
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"count":   end - offset,
+		"total":   total,
+		"data":    list[offset:end],
+	})
+}
+
+func HandleGetRuleByKey(c *gin.Context) {
+	key := c.Param("key")
+	rule, ok := storage.GetRuleFromCache(key)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "规则不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rule})
+}
+
+func HandleConfig(c *gin.Context) {
+	ruleCount := storage.GetRuleCount()
+	artCount := storage.GetArticleCount()
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"version":      "2.0.0-Go",
+			"system":       "铁板神数（纯Go高性能无Python版）",
+			"rulesLoaded":  ruleCount,
+			"tiaowenCount": artCount,
+			"uptime":       time.Now().Format(time.RFC3339),
+		},
+	})
+}
+
+func HandleHealth(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"status":    "healthy",
+		"timestamp": time.Now().Unix(),
+		"service":   "tbgo",
+	})
+}
