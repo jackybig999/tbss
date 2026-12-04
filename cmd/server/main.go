@@ -40,7 +40,9 @@ func main() {
 		storage.GetRuleCount(), storage.GetArticleCount())
 
 	// 3. 预加载十四表 CSV 引擎 (纯Go零Python)
-	_ = engine.GetTables14(filepath.Join(".", "database", "liunian_14biao"))
+	if _, err := engine.GetTables14(filepath.Join(".", "database", "liunian_14biao")); err != nil {
+		log.Fatalf("[FATAL] 十四表流年 CSV 引擎初始化失败: %v", err)
+	}
 	log.Printf("[14BIAO] 十四表流年 CSV 引擎预加载就绪")
 
 	// 4. 附录P八卦加则核心门禁自检 (5838)
@@ -52,17 +54,28 @@ func main() {
 
 	// 5. 组装路由引擎（含 Gzip 极致带宽优化、双端隔离、嵌入式 FS 单二进制双模分发）
 	var router http.Handler
+	routerOptions := api.RouterOptions{
+		RequestBodyLimitBytes: cfg.RequestBodyLimitBytes,
+		CalculationRateLimit:  cfg.CalculationRateLimit,
+		CalculationRateWindow: cfg.CalculationRateWindow,
+		CORSAllowedOrigins:    cfg.CORSAllowedOrigins,
+	}
 	if subFS, err := fs.Sub(embeddedPublicFS, "public"); err == nil {
-		router = api.SetupRouter(filepath.Join(".", "cmd", "server", "public"), subFS)
+		router = api.SetupRouterWithOptions(filepath.Join(".", "cmd", "server", "public"), routerOptions, subFS)
 		log.Printf("[EMBED] 前端静态资源已嵌入单二进制 (embed.FS 双模就绪)")
 	} else {
-		router = api.SetupRouter(filepath.Join(".", "cmd", "server", "public"))
+		router = api.SetupRouterWithOptions(filepath.Join(".", "cmd", "server", "public"), routerOptions)
 	}
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: router,
+		Addr:              addr,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {
@@ -84,6 +97,11 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Fatalf("[SERVER] 强制关闭服务: %v", err)
+	}
+	taskCtx, taskCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer taskCancel()
+	if err := api.ShutdownBackgroundTasks(taskCtx); err != nil {
+		log.Printf("[SERVER] 等待后台任务结束失败: %v", err)
 	}
 	log.Println("[SERVER] 服务已安全退出")
 }

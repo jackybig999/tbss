@@ -6,17 +6,49 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
+type RouterOptions struct {
+	RequestBodyLimitBytes int64
+	CalculationRateLimit  int
+	CalculationRateWindow time.Duration
+	CORSAllowedOrigins    []string
+}
+
+func DefaultRouterOptions() RouterOptions {
+	return RouterOptions{
+		RequestBodyLimitBytes: 64 * 1024,
+		CalculationRateLimit:  15,
+		CalculationRateWindow: time.Minute,
+	}
+}
+
 // SetupRouter 路由装配与中间件挂载总入口（支持本地磁盘与嵌入式 FS 单二进制双模）
 func SetupRouter(publicDir string, embedded ...fs.FS) *gin.Engine {
+	return SetupRouterWithOptions(publicDir, DefaultRouterOptions(), embedded...)
+}
+
+func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ...fs.FS) *gin.Engine {
+	defaults := DefaultRouterOptions()
+	if options.RequestBodyLimitBytes <= 0 {
+		options.RequestBodyLimitBytes = defaults.RequestBodyLimitBytes
+	}
+	if options.CalculationRateLimit <= 0 {
+		options.CalculationRateLimit = defaults.CalculationRateLimit
+	}
+	if options.CalculationRateWindow <= 0 {
+		options.CalculationRateWindow = defaults.CalculationRateWindow
+	}
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
-	r.Use(CORSMiddleware())
+	r.Use(RequestBodyLimitMiddleware(options.RequestBodyLimitBytes))
+	r.Use(CORSMiddleware(options.CORSAllowedOrigins...))
 	r.Use(GzipMiddleware())
+	calculationLimiter := newIPRateLimiter(options.CalculationRateLimit, options.CalculationRateWindow)
 
 	api := r.Group("/api")
 	{
@@ -25,13 +57,14 @@ func SetupRouter(publicDir string, embedded ...fs.FS) *gin.Engine {
 
 		// 测算核心接口
 		calc := api.Group("/calculation")
+		calc.Use(calculationLimiter.Middleware())
 		{
 			calc.POST("/result", HandleCalculationResult)
 			calc.POST("/full", HandleCalculationFull)
 			calc.GET("/huangji", HandleHuangJi)
 			calc.POST("/calibrate", HandleCalibrate)
 		}
-		api.POST("/calculate", HandleCalculationResult)
+		api.POST("/calculate", calculationLimiter.Middleware(), HandleCalculationResult)
 
 		// 坤集表数据与匹配
 		kj := api.Group("/kunji")
@@ -50,7 +83,7 @@ func SetupRouter(publicDir string, embedded ...fs.FS) *gin.Engine {
 		// 兼容测算记录
 		cs := api.Group("/cs")
 		{
-			cs.GET("/guest-records", HandleAdminGuestRecords)
+			cs.GET("/guest-records", AuthMiddleware("admin"), HandleAdminGuestRecords)
 		}
 
 		// 认证服务

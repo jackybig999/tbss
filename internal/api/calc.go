@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,18 +17,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
-
-// SafeGo 派生带 panic 捕获保护的安全后台协程，防止后台崩溃击穿主进程
-func SafeGo(fn func()) {
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("[PANIC RECOVER] 异步后台协程异常: %v", r)
-			}
-		}()
-		fn()
-	}()
-}
 
 type CalcRequest struct {
 	Year         int    `json:"year"`
@@ -268,19 +257,26 @@ func HandleCalculationResult(c *gin.Context) {
 	yuanHui := hj.Detail.YuanHui
 
 	// 2. 异步持久化存储 (SafeGo 保护，完全基于已解耦的值类型副本)
-	SafeGo(func() {
+	if err := SafeGo(func(ctx context.Context) {
 		if username != "" {
-			_, _ = storage.UserDB.Exec(`
+			if _, err := storage.UserDB.ExecContext(ctx, `
 				INSERT INTO usercs (username, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, username, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes))
+			`, username, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes)); err != nil {
+				log.Printf("[DB] 保存用户测算记录失败: %v", err)
+			}
 		} else {
-			_, _ = storage.UserDB.Exec(`
+			if _, err := storage.UserDB.ExecContext(ctx, `
 				INSERT INTO othercs (session_id, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json, ip_hash)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, sessionId, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes), ipHash)
+			`, sessionId, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes), ipHash); err != nil {
+				log.Printf("[DB] 保存游客测算记录失败: %v", err)
+			}
 		}
-	})
+	}); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "BACKGROUND_TASK_LIMIT", "error": "后台任务繁忙，请稍后重试"})
+		return
+	}
 
 	// 同时在顶层与 tiaowen 层提供字段，确保管理后台全步骤推导和用户端无差别解析
 	c.JSON(http.StatusOK, gin.H{
@@ -447,12 +443,17 @@ func HandleCalibrate(c *gin.Context) {
 	}
 	confVal := float64(res.Confidence)
 
-	SafeGo(func() {
-		_, _ = storage.UserDB.Exec(`
+	if err := SafeGo(func(ctx context.Context) {
+		if _, err := storage.UserDB.ExecContext(ctx, `
 			INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence)
 			VALUES (?, ?, ?, ?)
-		`, userId, string(ptJson), adjVal, confVal)
-	})
+		`, userId, string(ptJson), adjVal, confVal); err != nil {
+			log.Printf("[DB] 保存考刻记录失败: %v", err)
+		}
+	}); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "BACKGROUND_TASK_LIMIT", "error": "后台任务繁忙，请稍后重试"})
+		return
+	}
 
 	c.JSON(http.StatusOK, res)
 }

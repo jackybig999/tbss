@@ -27,10 +27,11 @@ language: go
 
 ## 剖面参数与服务运行约定
 
-- **SQLite（L0 §6.10）**：用户库配置 WAL、`busy_timeout=5000ms`、`synchronous=NORMAL`；当前池上限为 20 个打开连接、5 个空闲连接。SQLite 单写者串行化尚未实现，写入队列与连接池策略列为整改项。每连接 `foreign_keys=ON` 尚未证实。
-- **入站请求（L0 §7.3、§7.5）**：请求体上限目标为 64 KiB；单 IP 测算限流目标为每分钟 15 次。当前实现尚未落实，公网部署前必须补齐或限制为可信网络访问。当前接口使用 Bearer JWT；`JWT_SECRET` 必须经环境注入且不少于 32 字节；仅在尚无 `superadmin` 时要求 `ADMIN_INITIAL_PASSWORD`。不使用 Cookie 会话，因此 Cookie 属性不适用。CORS 当前允许任意来源，部署边界须在上线前收紧。
-- **服务关闭（L0 §8.6）**：接受 SIGINT/SIGTERM；HTTP 排空上限当前为 5 秒，配置位置为 `cmd/server/main.go`。运行时 HTTP Server 的读写/空闲超时尚未配置。
+- **SQLite（L0 §6.10）**：用户库配置 WAL、`busy_timeout=5000ms`、`synchronous=NORMAL`、每连接 `foreign_keys=ON`；用户库连接池上限为 1 个打开连接、1 个空闲连接，以串行化读写。规则库连接池上限为 10 个打开连接、5 个空闲连接，DSN 配置 `busy_timeout=5000ms` 与每连接 `foreign_keys=ON`。
+- **入站请求（L0 §7.3、§7.5）**：请求体上限默认 64 KiB，可由 `REQUEST_BODY_LIMIT_BYTES` 配置；测算接口默认每个来源 IP 每 60 秒 15 次，可用 `CALCULATION_RATE_LIMIT` 与 `CALCULATION_RATE_WINDOW_SECONDS` 配置。超限返回 413 或 429，限流响应含 `Retry-After`。限流状态表最多保留 4096 个来源地址；超出时淘汰最久未访问项。限流依据 TCP 对端地址；反向代理部署时同一代理出口会共享配额，需在可信网络边界处理客户端分流。跨域默认不授权任何 Origin，可用逗号分隔的 `CORS_ALLOWED_ORIGINS` 设置精确来源白名单；不发送 `Access-Control-Allow-Credentials`。当前接口使用 Bearer JWT；`JWT_SECRET` 必须经环境注入且不少于 32 字节；仅在尚无 `superadmin` 时要求 `ADMIN_INITIAL_PASSWORD`。不使用 Cookie 会话，因此 Cookie 属性不适用。
+- **服务关闭（L0 §8.6）**：接受 SIGINT/SIGTERM；HTTP 排空上限当前为 5 秒，配置位置为 `cmd/server/main.go`。HTTP Server 读头/读/写/空闲超时分别为 10/30/60/120 秒，按服务端请求体与计算接口的保守初始估值设置，尚未以生产负载测量校准；最大请求头为 1 MiB。
 - **服务资源预算（L0 §9.1）**：目标部署资源、CPU/内存预算与压测基线尚未确定；任何吞吐量和压缩率数字在获得可复现实测前均不作为承诺。部署前须记录基准负载和资源曲线。
+- **后台任务（L0 §9.2）**：API 异步后台任务并发上限为 64，每项最多运行 5 秒；HTTP 停止接收并排空请求后，进程最多等待 5 秒让任务结束，超时则记录错误并继续退出。
 - **超时（L0 §8.1）**：当前没有已核实的出站网络调用；SQLite 操作应使用请求上下文并设置有限等待。未来增加外部调用时，先在此列明超时值及测量或估算依据。
 - **回滚（L0 §15.5）**：发布回滚阈值尚未定义。至少应以经典命例回归失败、服务健康检查失败、关键错误率或数据完整性异常作为停止发布信号，并在首次部署前明确数值与回退步骤。
 - **值班（L0 §17.2）**：当前无值班安排；服务仅可按有人主动维护的单实例部署运行，不视为有 24×7 响应能力。

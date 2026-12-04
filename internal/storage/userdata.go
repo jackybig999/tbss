@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -111,12 +113,31 @@ func DeleteGuestRecordById(id string) error {
 }
 
 // DeleteUserById 删除注册用户及其关联档案
-func DeleteUserById(id string) error {
-	var username string
-	_ = UserDB.QueryRow("SELECT username FROM user WHERE id = ?", id).Scan(&username)
-	if username != "" {
-		_, _ = UserDB.Exec("DELETE FROM usercs WHERE username = ?", username)
+func DeleteUserById(id string) (resultErr error) {
+	tx, err := UserDB.Begin()
+	if err != nil {
+		return fmt.Errorf("开始删除用户事务失败: %w", err)
 	}
-	_, err := UserDB.Exec("DELETE FROM user WHERE id = ?", id)
-	return err
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("回滚删除用户事务失败: %w", err))
+		}
+	}()
+
+	var username string
+	if err := tx.QueryRow("SELECT username FROM user WHERE id = ?", id).Scan(&username); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("查询待删除用户失败: %w", err)
+	}
+	if username != "" {
+		if _, err := tx.Exec("DELETE FROM usercs WHERE username = ?", username); err != nil {
+			return fmt.Errorf("删除用户测算记录失败: %w", err)
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM user WHERE id = ?", id); err != nil {
+		return fmt.Errorf("删除用户账号失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交删除用户事务失败: %w", err)
+	}
+	return nil
 }

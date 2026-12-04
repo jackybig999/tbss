@@ -1,25 +1,45 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"tbgo/internal/api"
 	"tbgo/internal/engine"
 	"tbgo/internal/storage"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 func initTestEnv(t *testing.T) {
-	t.Setenv("MLDATA_PATH", filepath.Join("..", "..", "database", "mldata.db"))
-	t.Setenv("USERDATA_PATH", filepath.Join("..", "..", "database", "userdata.db"))
+	t.Helper()
+	testDBDir := t.TempDir()
+	mldataPath := filepath.Join("..", "..", "database", "mldata.db")
+	userdataPath := filepath.Join("..", "..", "database", "userdata.db")
+	isolatedMldataPath := filepath.Join(testDBDir, "mldata.db")
+	isolatedUserdataPath := filepath.Join(testDBDir, "userdata.db")
+	copySQLiteFiles(t, mldataPath, isolatedMldataPath)
+	copySQLiteFiles(t, userdataPath, isolatedUserdataPath)
+	t.Setenv("MLDATA_PATH", isolatedMldataPath)
+	t.Setenv("USERDATA_PATH", isolatedUserdataPath)
 	t.Setenv("JWT_SECRET", "test-only-jwt-secret-with-at-least-32-bytes")
 	t.Setenv("ADMIN_INITIAL_PASSWORD", "test-only-admin-password")
+	storage.CloseDatabases()
+	t.Cleanup(storage.CloseDatabases)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		if err := api.WaitBackgroundTasks(ctx); err != nil {
+			t.Errorf("等待测试后台任务结束失败: %v", err)
+		}
+	})
 	cfg := LoadConfig()
 	if err := storage.SetJWTSecret(cfg.JWTSecret); err != nil {
 		t.Fatalf("SetJWTSecret failed: %v", err)
@@ -27,7 +47,25 @@ func initTestEnv(t *testing.T) {
 	if err := storage.InitDatabases(cfg.MldataPath, cfg.UserdataPath); err != nil {
 		t.Fatalf("InitDatabases failed: %v", err)
 	}
-	_ = engine.GetTables14(filepath.Join("..", "..", "database", "liunian_14biao"))
+	if _, err := engine.GetTables14(filepath.Join("..", "..", "database", "liunian_14biao")); err != nil {
+		t.Fatalf("初始化十四表测试数据失败: %v", err)
+	}
+}
+
+func copySQLiteFiles(t *testing.T, source, destination string) {
+	t.Helper()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		data, err := os.ReadFile(source + suffix)
+		if err != nil {
+			if suffix != "" && os.IsNotExist(err) {
+				continue
+			}
+			t.Fatalf("读取测试数据库副本源 %s 失败: %v", source+suffix, err)
+		}
+		if err := os.WriteFile(destination+suffix, data, 0o600); err != nil {
+			t.Fatalf("写入隔离测试数据库 %s 失败: %v", destination+suffix, err)
+		}
+	}
 }
 
 func TestJWTSecretConfiguration(t *testing.T) {
@@ -697,4 +735,38 @@ func TestHTTPEndpoints(t *testing.T) {
 	}
 
 	t.Logf("PASS: API 集成、权限隔离、批量操作、静态分发与 SQL 防护全量通过")
+}
+
+func TestGuestRecordsRequireAdminAuth(t *testing.T) {
+	initTestEnv(t)
+	gin.SetMode(gin.TestMode)
+	r := api.SetupRouter(filepath.Join("public"))
+	request := func(token string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/cs/guest-records", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		response := httptest.NewRecorder()
+		r.ServeHTTP(response, req)
+		return response
+	}
+
+	if got := request("").Code; got != http.StatusUnauthorized {
+		t.Fatalf("匿名游客记录请求状态码 = %d，期望 %d", got, http.StatusUnauthorized)
+	}
+	userToken, err := storage.GenerateToken(100, "testuser", "user", "user", "")
+	if err != nil {
+		t.Fatalf("生成用户测试令牌失败: %v", err)
+	}
+	if got := request(userToken).Code; got != http.StatusForbidden {
+		t.Fatalf("普通用户游客记录请求状态码 = %d，期望 %d", got, http.StatusForbidden)
+	}
+	adminToken, err := storage.GenerateToken(1, "superadmin", "admin", "super", "")
+	if err != nil {
+		t.Fatalf("生成管理员测试令牌失败: %v", err)
+	}
+	if got := request(adminToken).Code; got != http.StatusOK {
+		t.Fatalf("管理员游客记录请求状态码 = %d，期望 %d", got, http.StatusOK)
+	}
 }

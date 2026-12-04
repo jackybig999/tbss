@@ -2,22 +2,140 @@ package api
 
 import (
 	"compress/gzip"
+	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"tbgo/internal/storage"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// CORSMiddleware 跨域中间件
-func CORSMiddleware() gin.HandlerFunc {
+const maxRateLimitClients = 4096
+
+type rateLimitEntry struct {
+	windowStart time.Time
+	lastSeen    time.Time
+	count       int
+}
+
+type ipRateLimiter struct {
+	mu      sync.Mutex
+	entries map[string]rateLimitEntry
+	limit   int
+	window  time.Duration
+}
+
+func newIPRateLimiter(limit int, window time.Duration) *ipRateLimiter {
+	return &ipRateLimiter{
+		entries: make(map[string]rateLimitEntry),
+		limit:   limit,
+		window:  window,
+	}
+}
+
+func remoteIP(remoteAddr string) string {
+	if ip, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		return ip
+	}
+	return remoteAddr
+}
+
+func (l *ipRateLimiter) Allow(ip string, now time.Time) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	entry, ok := l.entries[ip]
+	if !ok {
+		if len(l.entries) >= maxRateLimitClients {
+			var oldestIP string
+			var oldest time.Time
+			for candidate, candidateEntry := range l.entries {
+				if oldestIP == "" || candidateEntry.lastSeen.Before(oldest) {
+					oldestIP, oldest = candidate, candidateEntry.lastSeen
+				}
+			}
+			delete(l.entries, oldestIP)
+		}
+		entry = rateLimitEntry{windowStart: now}
+	} else if now.Sub(entry.windowStart) >= l.window || now.Before(entry.windowStart) {
+		entry = rateLimitEntry{windowStart: now}
+	}
+	entry.lastSeen = now
+	if entry.count >= l.limit {
+		l.entries[ip] = entry
+		return false, l.window - now.Sub(entry.windowStart)
+	}
+	entry.count++
+	l.entries[ip] = entry
+	return true, 0
+}
+
+func (l *ipRateLimiter) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
-		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, x-session-id")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE, PATCH")
+		ip := remoteIP(c.Request.RemoteAddr)
+		allowed, retryAfter := l.Allow(ip, time.Now())
+		if !allowed {
+			seconds := int(math.Ceil(retryAfter.Seconds()))
+			if seconds < 1 {
+				seconds = 1
+			}
+			c.Header("Retry-After", fmt.Sprintf("%d", seconds))
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"success": false,
+				"code":    "RATE_LIMITED",
+				"error":   "测算请求过于频繁，请稍后重试",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+func RequestBodyLimitMiddleware(limit int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if limit <= 0 {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"success": false, "error": "请求体限制配置无效"})
+			return
+		}
+		if c.Request.ContentLength > limit {
+			c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
+				"success": false,
+				"code":    "REQUEST_TOO_LARGE",
+				"error":   "请求体超过允许大小",
+			})
+			return
+		}
+		if c.Request.Body != nil {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+		}
+		c.Next()
+	}
+}
+
+// CORSMiddleware 跨域中间件
+func CORSMiddleware(allowedOrigins ...string) gin.HandlerFunc {
+	allow := make(map[string]struct{}, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		origin = strings.TrimSpace(origin)
+		if origin != "" && origin != "*" {
+			allow[origin] = struct{}{}
+		}
+	}
+	return func(c *gin.Context) {
+		origin := c.Request.Header.Get("Origin")
+		if origin != "" {
+			c.Writer.Header().Add("Vary", "Origin")
+		}
+		if _, ok := allow[origin]; ok {
+			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
+			c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, x-session-id")
+			c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE, PATCH")
+		}
 
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(204)
@@ -63,7 +181,7 @@ func GzipMiddleware() gin.HandlerFunc {
 		gz.Reset(c.Writer)
 
 		c.Header("Content-Encoding", "gzip")
-		c.Header("Vary", "Accept-Encoding")
+		c.Writer.Header().Add("Vary", "Accept-Encoding")
 
 		gw := &gzipWriter{ResponseWriter: c.Writer, writer: gz}
 		c.Writer = gw

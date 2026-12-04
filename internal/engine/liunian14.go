@@ -56,6 +56,7 @@ type Tables14 struct {
 var (
 	tables14Once sync.Once
 	tables14Inst *Tables14
+	tables14Err  error
 )
 
 func decodeCSV(dir, filename string) [][]string {
@@ -143,9 +144,12 @@ func VerifyTables14Hashes(dir string) error {
 	return nil
 }
 
-func GetTables14(dir string) *Tables14 {
+func GetTables14(dir string) (*Tables14, error) {
 	tables14Once.Do(func() {
-		_ = VerifyTables14Hashes(dir)
+		if err := VerifyTables14Hashes(dir); err != nil {
+			tables14Err = err
+			return
+		}
 		t := &Tables14{
 			MonthVal:     make(map[string]int),
 			TimeVal:      make(map[string]int),
@@ -265,7 +269,7 @@ func GetTables14(dir string) *Tables14 {
 
 		tables14Inst = t
 	})
-	return tables14Inst
+	return tables14Inst, tables14Err
 }
 
 func GanGroup14(gan string) string {
@@ -366,7 +370,10 @@ type LiuNian14Result struct {
 }
 
 func ComputeLiuNian14(sizhu SiZhu, gender string, inputYear, inputMonth, inputDay, inputHour, inputMinute int, lunarMonth, lunarDay int, isLeap bool, queryTime string, kaokeFacts KaokeFacts, age int) LiuNian14Result {
-	tables := GetTables14(filepath.Join(".", "database", "liunian_14biao"))
+	tables, err := GetTables14(filepath.Join(".", "database", "liunian_14biao"))
+	if err != nil {
+		return LiuNian14Result{Ok: false, Error: fmt.Sprintf("十四表初始化失败: %v", err)}
+	}
 	if gender != "女" {
 		gender = "男"
 	}
