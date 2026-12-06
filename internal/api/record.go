@@ -34,6 +34,9 @@ func HandleUserRecordPost(c *gin.Context) {
 		TiaowenRefs any    `json:"tiaowen_refs"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "参数错误"})
 		return
 	}
@@ -295,7 +298,14 @@ type BatchDeleteReq struct {
 
 func HandleAdminBatchDeleteUserRecords(c *gin.Context) {
 	var req BatchDeleteReq
-	if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "请选择要删除的用户测算记录"})
+		return
+	}
+	if len(req.IDs) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "请选择要删除的用户测算记录"})
 		return
 	}
@@ -309,7 +319,14 @@ func HandleAdminBatchDeleteUserRecords(c *gin.Context) {
 
 func HandleAdminBatchDeleteGuestRecords(c *gin.Context) {
 	var req BatchDeleteReq
-	if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "请选择要删除的游客测算记录"})
+		return
+	}
+	if len(req.IDs) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "请选择要删除的游客测算记录"})
 		return
 	}

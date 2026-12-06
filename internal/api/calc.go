@@ -50,7 +50,7 @@ type CalcRequest struct {
 func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	var req CalcRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		return nil, fmt.Errorf("请求格式错误: %v", err)
+		return nil, fmt.Errorf("请求格式错误: %w", err)
 	}
 	if req.Year < 1000 || req.Year > 3000 {
 		return nil, fmt.Errorf("年份无效(1000-3000)")
@@ -179,6 +179,9 @@ func buildQinqiBlock(sizhu engine.SiZhu, req *CalcRequest) map[string]any {
 func HandleCalculationResult(c *gin.Context) {
 	req, err := parseCalcRequest(c)
 	if err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -385,6 +388,9 @@ type CalibrateReq struct {
 func HandleCalibrate(c *gin.Context) {
 	var req CalibrateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}

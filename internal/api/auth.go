@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,6 +24,9 @@ type RegisterReq struct {
 func HandleUserRegister(c *gin.Context) {
 	var req RegisterReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "请求参数不完整"})
 		return
 	}
@@ -81,6 +86,9 @@ type LoginReq struct {
 func HandleUserLogin(c *gin.Context) {
 	var req LoginReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "用户名和密码不能为空"})
 		return
 	}
@@ -121,6 +129,9 @@ func HandleUserLogin(c *gin.Context) {
 func HandleAdminLogin(c *gin.Context) {
 	var req LoginReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "用户名和密码不能为空"})
 		return
 	}
@@ -266,6 +277,9 @@ func HandleChangePassword(c *gin.Context) {
 
 	var req ChangePasswordReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "旧密码和新密码不能为空"})
 		return
 	}
@@ -279,16 +293,27 @@ func HandleChangePassword(c *gin.Context) {
 		tbl = "admin"
 	}
 	var hash string
-	err = storage.UserDB.QueryRow(fmt.Sprintf("SELECT password_hash FROM %s WHERE id = ?", tbl), claims.UserId).Scan(&hash)
-	if err != nil {
+	err = storage.UserDB.QueryRowContext(c.Request.Context(), fmt.Sprintf("SELECT password_hash FROM %s WHERE id = ?", tbl), claims.UserId).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "账户不存在"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "读取账户失败"})
 		return
 	}
 	if !storage.CheckPasswordHash(req.OldPassword, hash) {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "旧密码错误"})
 		return
 	}
-	newHash, _ := storage.HashPassword(req.NewPassword)
-	_, _ = storage.UserDB.Exec(fmt.Sprintf("UPDATE %s SET password_hash = ? WHERE id = ?", tbl), newHash, claims.UserId)
+	newHash, err := storage.HashPassword(req.NewPassword)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "密码处理失败"})
+		return
+	}
+	if _, err := storage.UserDB.ExecContext(c.Request.Context(), fmt.Sprintf("UPDATE %s SET password_hash = ? WHERE id = ?", tbl), newHash, claims.UserId); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "更新密码失败"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "密码修改成功"})
 }

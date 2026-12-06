@@ -20,9 +20,9 @@ const (
 
 type backgroundTaskGroup struct {
 	mu       sync.Mutex
-	cond     *sync.Cond
 	ctx      context.Context
 	cancel   context.CancelFunc
+	idle     chan struct{}
 	active   int
 	maxTasks int
 	stopping bool
@@ -33,9 +33,9 @@ func newBackgroundTaskGroup(maxTasks int) *backgroundTaskGroup {
 		maxTasks = maxBackgroundTasks
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	group := &backgroundTaskGroup{ctx: ctx, cancel: cancel, maxTasks: maxTasks}
-	group.cond = sync.NewCond(&group.mu)
-	return group
+	idle := make(chan struct{})
+	close(idle)
+	return &backgroundTaskGroup{ctx: ctx, cancel: cancel, idle: idle, maxTasks: maxTasks}
 }
 
 func (g *backgroundTaskGroup) Submit(fn func(context.Context)) error {
@@ -48,6 +48,9 @@ func (g *backgroundTaskGroup) Submit(fn func(context.Context)) error {
 		g.mu.Unlock()
 		return ErrTaskLimitReached
 	}
+	if g.active == 0 {
+		g.idle = make(chan struct{})
+	}
 	g.active++
 	g.mu.Unlock()
 
@@ -58,7 +61,9 @@ func (g *backgroundTaskGroup) Submit(fn func(context.Context)) error {
 			}
 			g.mu.Lock()
 			g.active--
-			g.cond.Broadcast()
+			if g.active == 0 {
+				close(g.idle)
+			}
 			g.mu.Unlock()
 		}()
 		ctx, cancel := context.WithTimeout(g.ctx, backgroundTaskTimeout)
@@ -69,17 +74,11 @@ func (g *backgroundTaskGroup) Submit(fn func(context.Context)) error {
 }
 
 func (g *backgroundTaskGroup) Wait(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		g.mu.Lock()
-		for g.active > 0 {
-			g.cond.Wait()
-		}
-		g.mu.Unlock()
-		close(done)
-	}()
+	g.mu.Lock()
+	idle := g.idle
+	g.mu.Unlock()
 	select {
-	case <-done:
+	case <-idle:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

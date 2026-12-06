@@ -270,6 +270,9 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 		Permissions []string `json:"permissions"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "参数错误"})
 		return
 	}
@@ -304,6 +307,9 @@ func HandleAdminUpdateRole(c *gin.Context) {
 		Role string `json:"role"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的角色"})
 		return
 	}
@@ -814,6 +820,9 @@ func HandleAdminDbSql(c *gin.Context) {
 		Sql string `json:"sql"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少 SQL 语句"})
 		return
 	}
@@ -891,7 +900,14 @@ func HandleAdminDbUpdate(c *gin.Context) {
 	}
 
 	var updates map[string]any
-	if err := c.ShouldBindJSON(&updates); err != nil || len(updates) == 0 {
+	if err := c.ShouldBindJSON(&updates); err != nil {
+		if respondRequestBodyTooLarge(c, err) {
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少更新数据"})
+		return
+	}
+	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少更新数据"})
 		return
 	}

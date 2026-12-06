@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -70,14 +71,22 @@ func LoadConfig() *Config {
 	if dbDir == "" {
 		dbDir = "database"
 	}
+	mldataPath := os.Getenv("MLDATA_PATH")
+	if mldataPath == "" {
+		mldataPath = filepath.Join(dbDir, "mldata.db")
+	}
+	userdataPath := os.Getenv("USERDATA_PATH")
+	if userdataPath == "" {
+		userdataPath = filepath.Join(dbDir, "userdata.db")
+	}
 
 	AppConfig = Config{
 		Port:                  port,
 		PortStr:               portStr,
 		JWTSecret:             jwtSecret,
 		DBDir:                 dbDir,
-		MldataPath:            os.Getenv("MLDATA_PATH"),
-		UserdataPath:          os.Getenv("USERDATA_PATH"),
+		MldataPath:            mldataPath,
+		UserdataPath:          userdataPath,
 		RequestBodyLimitBytes: positiveInt64Env("REQUEST_BODY_LIMIT_BYTES", 64*1024),
 		CalculationRateLimit:  positiveIntEnv("CALCULATION_RATE_LIMIT", 15),
 		CalculationRateWindow: positiveSecondsEnv("CALCULATION_RATE_WINDOW_SECONDS", 60),

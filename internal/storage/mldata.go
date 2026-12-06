@@ -62,16 +62,24 @@ func InitCache() error {
 	defer ruleRows.Close()
 
 	rCount := 0
+	ruleRowNumber := 0
 	for ruleRows.Next() {
+		ruleRowNumber++
 		var r Rule
 		var rawData string
 		if err := ruleRows.Scan(&r.ID, &r.Category, &r.Subcategory, &r.RuleKey, &rawData, &r.Description, &r.Priority, &r.CreatedAt); err != nil {
-			continue
+			return fmt.Errorf("扫描 tb_rule 第 %d 行失败: %w", ruleRowNumber, err)
 		}
 		r.RuleDataRaw = rawData
 		r.RuleData = json.RawMessage(rawData)
 		ruleMap[r.RuleKey] = r
 		rCount++
+	}
+	if err := ruleRows.Err(); err != nil {
+		return fmt.Errorf("遍历 tb_rule 失败: %w", err)
+	}
+	if err := ruleRows.Close(); err != nil {
+		return fmt.Errorf("关闭 tb_rule 查询失败: %w", err)
 	}
 
 	// 2. 加载 tb_data (条文)
@@ -87,11 +95,13 @@ func InitCache() error {
 	defer artRows.Close()
 
 	aCount := 0
+	articleRowNumber := 0
 	for artRows.Next() {
+		articleRowNumber++
 		a := new(Article)
 		var rawAspects, plainContent, rawTags string
 		if err := artRows.Scan(&a.ID, &a.Category, &a.TiaowenNo, &a.OriginalText, &a.AgeInfo, &a.Baihua, &a.Explanation, &rawAspects, &a.FortuneLevel, &a.FortuneDesc, &plainContent, &rawTags); err != nil {
-			continue
+			return fmt.Errorf("扫描 tb_data 第 %d 行失败: %w", articleRowNumber, err)
 		}
 		a.AspectsRaw = rawAspects
 		if rawAspects != "" {
@@ -111,6 +121,12 @@ func InitCache() error {
 		}
 		articleMap[a.TiaowenNo] = a
 		aCount++
+	}
+	if err := artRows.Err(); err != nil {
+		return fmt.Errorf("遍历 tb_data 失败: %w", err)
+	}
+	if err := artRows.Close(); err != nil {
+		return fmt.Errorf("关闭 tb_data 查询失败: %w", err)
 	}
 
 	totalRules = rCount

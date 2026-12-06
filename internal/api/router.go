@@ -180,7 +180,11 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 				cleanName := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filename)), "/")
 				if f, err := embedFS.Open(cleanName); err == nil {
 					_ = f.Close()
-					c.FileFromFS("/"+cleanName, http.FS(embedFS))
+					embedPath := "/" + cleanName
+					if cleanName == "index.html" {
+						embedPath = "/"
+					}
+					c.FileFromFS(embedPath, http.FS(embedFS))
 					return
 				}
 			}

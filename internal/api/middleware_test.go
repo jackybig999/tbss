@@ -1,10 +1,13 @@
 package api
 
 import (
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -18,6 +21,22 @@ func TestRequestBodyLimitMiddlewareRejectsOversizedBody(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("超限请求状态码 = %d，期望 %d", response.Code, http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestRequestBodyLimitReturns413ForChunkedBody(t *testing.T) {
+	options := DefaultRouterOptions()
+	options.RequestBodyLimitBytes = 8
+	router := SetupRouterWithOptions("", options)
+	request := httptest.NewRequest(http.MethodPost, "/api/calculate", nil)
+	request.Body = io.NopCloser(strings.NewReader(`{"year":1988}`))
+	request.ContentLength = -1
+	request.Header.Set("Transfer-Encoding", "chunked")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("分块超限请求状态码 = %d，期望 %d；响应=%s", response.Code, http.StatusRequestEntityTooLarge, response.Body.String())
 	}
 }
 
@@ -65,5 +84,23 @@ func TestCORSAllowsOnlyConfiguredOrigins(t *testing.T) {
 	}
 	if got := request("https://untrusted.example").Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Fatalf("未配置来源不应获得跨域许可，响应头为 %q", got)
+	}
+}
+
+func TestEmbeddedIndexRootDoesNotRedirect(t *testing.T) {
+	embedded := fstest.MapFS{
+		"index.html": &fstest.MapFile{Data: []byte("home")},
+	}
+	router := SetupRouterWithOptions("", DefaultRouterOptions(), fs.FS(embedded))
+	for _, path := range []string{"/", "/unknown-route"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Errorf("嵌入式首页 %s 状态码 = %d，期望 %d", path, response.Code, http.StatusOK)
+		}
+		if strings.TrimSpace(response.Body.String()) != "home" {
+			t.Errorf("嵌入式首页 %s 内容 = %q", path, response.Body.String())
+		}
 	}
 }

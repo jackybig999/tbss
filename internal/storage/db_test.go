@@ -152,3 +152,28 @@ func TestDeleteUserByIdRollsBackWhenRecordCleanupFails(t *testing.T) {
 		t.Fatalf("事务失败后数据未完整回滚: users=%d records=%d", users, records)
 	}
 }
+
+func TestInitCacheReturnsRuleRowScanError(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("打开内存 SQLite 失败: %v", err)
+	}
+	oldDB := TbDB
+	TbDB = db
+	t.Cleanup(func() {
+		TbDB = oldDB
+		if err := db.Close(); err != nil {
+			t.Errorf("关闭内存 SQLite 失败: %v", err)
+		}
+	})
+	if _, err := db.Exec(`CREATE TABLE tb_rule (
+		id INTEGER, category TEXT, subcategory TEXT, rule_key TEXT, rule_data TEXT,
+		description TEXT, priority TEXT, created_at TEXT
+	);
+	INSERT INTO tb_rule VALUES (1, 'test', '', 'key', '{}', '', 'not-an-integer', '');`); err != nil {
+		t.Fatalf("创建规则扫描错误测试数据失败: %v", err)
+	}
+	if err := InitCache(); err == nil {
+		t.Fatal("规则行 Scan 失败时 InitCache 应返回错误")
+	}
+}
