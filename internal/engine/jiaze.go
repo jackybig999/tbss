@@ -292,7 +292,7 @@ func ChartBianShu(gua *GuaInfo, hour, month int, gender string) (xian, hou BianS
 		No:      FourGuaNo(XIAN_NUM, gua.Shang, gua.Xia, huShang, huXia),
 	}
 	yuanTang := GetYuanTang(*gua, hour, gender, month)
-	houLines := GetTianXuanDiZhuan(GetBianGua(gua.Lines, yuanTang.Yao))
+	houLines := GetTianXuanDiZhuan(BianGuaFor(*gua, yuanTang.Yao))
 	if len(houLines) < 6 {
 		return xian, hou
 	}

@@ -14,7 +14,9 @@ type ZhiYunItem struct {
 	Period string `json:"period"`
 }
 
-// GetZhiYun 阳爻九年、阴爻六年起值运卦大运管年推演（先天卦走完转后天卦）
+// GetZhiYun 阳爻九年、阴爻六年起值运卦大运管年推演（先天卦走完转后天卦）。
+// docx §十：否卦元堂九四，“从一岁到八岁”九四值运，九岁至十七岁九五，十八至廿六岁上九，廿七至卅二岁初六……
+// 即第一运比整数少一年（8、9、9、6、6、6），之后各运边界相应前移一年；后天卦从 45 岁起。
 func GetZhiYun(gua GuaInfo, yuanTang YuanTangInfo, xianLines, houLines []int) []ZhiYunItem {
 	startAge := 1
 	res := make([]ZhiYunItem, 0, 12)
@@ -28,6 +30,9 @@ func GetZhiYun(gua GuaInfo, yuanTang YuanTangInfo, xianLines, houLines []int) []
 		if lineVal == 1 {
 			dur = 9
 			tStr = "阳爻"
+		}
+		if i == 0 {
+			dur-- // 书例：第一运 1–8 岁
 		}
 		endAge := startAge + dur - 1
 		res = append(res, ZhiYunItem{

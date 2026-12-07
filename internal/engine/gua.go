@@ -2,20 +2,17 @@ package engine
 
 import (
 	"strings"
+
+	"github.com/6tail/lunar-go/calendar"
 )
 
 var (
-	// GuaSymbols 八卦爻画符号
-	GuaSymbols = map[string][]int{
-		"乾": {1, 1, 1}, "兑": {1, 1, 0}, "离": {1, 0, 1}, "震": {0, 0, 1},
-		"巽": {1, 0, 0}, "坎": {0, 1, 0}, "艮": {0, 1, 1}, "坤": {0, 0, 0},
-	}
+	// GuaSymbols 八卦爻画，顺序为上爻→初爻（与 GuaInfo.Lines 的 6 爻排列一致）。
+	// 唯一来源是 jiaze.go 的 LINES_BOTTOM（初爻→上爻），此处只做翻转，避免两张表不一致。
+	GuaSymbols = guaSymbolsTopDown()
 
-	// SymbolToGua 爻画转卦名
-	SymbolToGua = map[string]string{
-		"111": "乾", "110": "兑", "101": "离", "001": "震",
-		"100": "巽", "010": "坎", "011": "艮", "000": "坤",
-	}
+	// SymbolToGua 爻画（上→初）转卦名，由 GuaSymbols 反推。
+	SymbolToGua = symbolToGuaFrom(GuaSymbols)
 
 	// LuoShuGua 洛书数配八卦
 	LuoShuGua = map[int]string{
@@ -53,6 +50,34 @@ var (
 	}
 )
 
+func guaSymbolsTopDown() map[string][]int {
+	res := make(map[string][]int, len(LINES_BOTTOM))
+	for name, bottom := range LINES_BOTTOM {
+		top := make([]int, len(bottom))
+		for i, v := range bottom {
+			top[len(bottom)-1-i] = v
+		}
+		res[name] = top
+	}
+	return res
+}
+
+func symbolToGuaFrom(symbols map[string][]int) map[string]string {
+	res := make(map[string]string, len(symbols))
+	for name, lines := range symbols {
+		var sb strings.Builder
+		for _, x := range lines {
+			if x == 1 {
+				sb.WriteByte('1')
+			} else {
+				sb.WriteByte('0')
+			}
+		}
+		res[sb.String()] = name
+	}
+	return res
+}
+
 // GuaInfo 卦象基本信息
 type GuaInfo struct {
 	Name      string `json:"name"`
@@ -67,6 +92,10 @@ type GuaInfo struct {
 	DanGua    string `json:"danGua"`
 	ShuangGua string `json:"shuangGua"`
 	DanNormal bool   `json:"danNormal"`
+	// WinterHalf 出生日在冬至（含）之后、夏至之前。纯乾、纯坤的元堂取法依赖它（docx §四）。
+	WinterHalf bool `json:"winterHalf"`
+	// YangMonth 出生月令（节气月）为阳月：寅辰午申戌子。坎、屯、蹇三卦的变卦依赖它（docx §五）。
+	YangMonth bool `json:"yangMonth"`
 }
 
 // YuanTangInfo 元堂动爻信息
@@ -75,6 +104,8 @@ type YuanTangInfo struct {
 	IsYangShi bool `json:"isYangShi"`
 	YangCount int  `json:"yangCount"`
 	YinCount  int  `json:"yinCount"`
+	// KeepYao 为真时动爻不翻转（坎屯蹇遇月令不易爻，docx §五），前端据此显示，不自行判断。
+	KeepYao bool `json:"keepYao"`
 }
 
 // PillarGuaItem 单柱起卦结果
@@ -148,6 +179,37 @@ func GetHuGua(lines []int) (string, string) {
 	nei := []int{lines[2], lines[3], lines[4]}
 	wai := []int{lines[1], lines[2], lines[3]}
 	return GetGuaFromLines(nei), GetGuaFromLines(wai)
+}
+
+// IsYangMonthZhi 月令地支是否为阳月（节气月单数月：寅辰午申戌子）。
+func IsYangMonthZhi(zhi string) bool {
+	return len([]rune(zhi)) == 1 && strings.Contains("寅辰午申戌子", zhi)
+}
+
+// BianGuaFor 按卦的月令规则变爻：docx §五，坎、屯、蹇三卦的上六爻“阳月只变其卦不易其爻，阴月爻易卦变”，
+// 九五爻“阴月只变其卦不易其爻，阳月爻易卦变”。不易爻时仍返回原爻（调用方照常做天旋地转）。其他卦等同 GetBianGua。
+func BianGuaFor(gua GuaInfo, dongYao int) []int {
+	if BianKeepsYao(gua, dongYao) {
+		res := make([]int, len(gua.Lines))
+		copy(res, gua.Lines)
+		return res
+	}
+	return GetBianGua(gua.Lines, dongYao)
+}
+
+// BianKeepsYao 坎、屯、蹇遇月令“不易爻”的情形：动爻不翻转，只做天旋地转。
+func BianKeepsYao(gua GuaInfo, dongYao int) bool {
+	return isKanTunJian(gua) && ((dongYao == 6 && gua.YangMonth) || (dongYao == 5 && !gua.YangMonth))
+}
+
+// isKanTunJian 由爻线判断是否为上卦坎、下卦坎/震/艮（坎为水、水雷屯、水山蹇），不依赖 Name 是否已填。
+func isKanTunJian(gua GuaInfo) bool {
+	if len(gua.Lines) != 6 {
+		return false
+	}
+	shang := GetGuaFromLines(gua.Lines[0:3])
+	xia := GetGuaFromLines(gua.Lines[3:6])
+	return shang == "坎" && (xia == "坎" || xia == "震" || xia == "艮")
 }
 
 // GetBianGua 元堂动爻变爻翻转
@@ -313,6 +375,49 @@ func GetQiGua(sizhu SiZhu, baziNums []BaZiNumItem, gender string, year int) GuaI
 	}
 }
 
+// pureYuanTang 纯乾（isQian）、纯坤的元堂，docx §四“纯爻男女不相同”。返回爻位（1=初爻）。
+// 两种取法：
+//   - 自下而上：阳时取下卦三爻、阴时取上卦三爻，按时辰在三爻内循环（子丑寅=初二三，午未申=四五六）；
+//   - 自上而下：阳时取上卦三爻、阴时取下卦三爻，阳时 子丑寅=上五四，阴时 午未申=三二初。
+//
+// 采用自下而上的：乾——男命，及女命夏至后冬至前；坤——女命，及男命冬至后夏至前。
+// 采用自上而下的：乾——女命冬至后夏至前；坤——男命夏至后冬至前。
+// docx 对“女命阴时、夏至后冬至前、纯乾”写作“比照男例”，与另一份提取稿（“由上而往下”）不一致，这里按 docx 原文。
+func pureYuanTang(isQian, isYangShi bool, scIndex int, female, winterHalf bool) int {
+	topDown := false
+	if isQian {
+		topDown = female && winterHalf
+	} else {
+		topDown = !female && !winterHalf
+	}
+	if isYangShi {
+		if topDown {
+			return 6 - scIndex%3
+		}
+		return scIndex%3 + 1
+	}
+	j := (scIndex - 6) % 3
+	if topDown {
+		return 3 - j
+	}
+	return 4 + j
+}
+
+// IsWinterHalf 出生日是否在冬至（含当日）之后、夏至之前。与 lunar-go 的 GetTimeNineStar 同一判断：
+// 当年农历年内的“冬至”≤当日<“夏至”，或当日≥下一个冬至（DONG_ZHI）。
+func IsWinterHalf(lunar *calendar.Lunar) bool {
+	if lunar == nil {
+		return false
+	}
+	table := lunar.GetJieQiTable()
+	ymd := lunar.GetSolar().ToYmd()
+	dz, xz, dz2 := table["冬至"], table["夏至"], table["DONG_ZHI"]
+	if dz == nil || xz == nil || dz2 == nil {
+		return false
+	}
+	return (ymd >= dz.ToYmd() && ymd < xz.ToYmd()) || ymd >= dz2.ToYmd()
+}
+
 // GetYuanTang 卦起元堂动爻定位
 func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 	isYangShi := IsYangShiChen(hour)
@@ -327,7 +432,8 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 	}
 
 	lines := gua.Lines
-	scIndex := strings.Index("子丑寅卯辰巳午未申酉戌亥", GetShiChen(hour))
+	// 时辰序号 0..11（子=0）。strings.Index 返回的是字节偏移，汉字占 3 字节，须除以 3。
+	scIndex := strings.Index("子丑寅卯辰巳午未申酉戌亥", GetShiChen(hour)) / len("子")
 
 	findYang := func(ord int) int {
 		c := 0
@@ -366,26 +472,27 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 				yao = findYin(ord)
 			}
 		} else {
-			if scIndex == 6 || scIndex == 7 {
-				yao = findYin(1)
+			// docx §四：阴时遇五阴爻，与四阴爻相同，先取阴后取阳：午未申酉戌取第1..5个阴爻，亥取阳爻。
+			if scIndex <= 10 {
+				yao = findYin(scIndex - 6 + 1)
 			} else {
-				ord := (scIndex-8+12)%5 + 1
-				yao = findYang(ord)
+				yao = findYang(1)
 			}
 		}
 	case 5:
 		if isYangShi {
-			if scIndex <= 1 {
-				yao = findYang(1)
+			// docx §四：阳时遇五阳爻，与四阳爻相同，先取阳后取阴：子丑寅卯辰取第1..5个阳爻，巳取阴爻。
+			if scIndex <= 4 {
+				yao = findYang(scIndex + 1)
 			} else {
-				ord := (scIndex-2)%5 + 1
-				yao = findYang(ord)
+				yao = findYin(1)
 			}
 		} else {
 			if scIndex == 6 || scIndex == 7 {
 				yao = findYin(1)
 			} else {
-				ord := (scIndex-8+12)%5 + 1
+				// docx §四(2)：午未同取阴爻，申时起排阳爻，由下往上：申酉戌亥 → 第1..4个阳爻。
+				ord := scIndex - 8 + 1
 				yao = findYang(ord)
 			}
 		}
@@ -427,18 +534,8 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 		} else {
 			yao = findYin((scIndex-6)%3 + 1)
 		}
-	case 6:
-		if isYangShi {
-			yao = scIndex%3 + 1
-		} else {
-			yao = (scIndex-6)%3 + 4
-		}
-	case 0:
-		if isYangShi {
-			yao = scIndex%3 + 1
-		} else {
-			yao = (scIndex-6)%3 + 4
-		}
+	case 6, 0:
+		yao = pureYuanTang(yangCount == 6, isYangShi, scIndex, gender == "女", gua.WinterHalf)
 	default:
 		yao = 1
 	}
@@ -455,8 +552,10 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 	}
 }
 
-// PillarQiGua 单柱起卦
-func PillarQiGua(gan, zhi string, year int, gender string) *PillarGuaItem {
+// PillarQiGua 单柱起卦：单数为上卦、双数为下卦，不分男女（docx §十二）。
+// 余数为 5 时按“五数寄宫”歌诀（docx §三）：元运看 year，阴阳年看出生年的天干 nianGan（不是本柱干）；
+// 歌诀按“出生年”分阴阳，单柱起卦沿用同一口径。
+func PillarQiGua(gan, zhi, nianGan string, year int, gender string) *PillarGuaItem {
 	ganNum := TianGanNumMap[gan]
 	zhiNums := DiZhiNumMap[zhi]
 	all := []int{ganNum}
@@ -502,7 +601,7 @@ func PillarQiGua(gan, zhi string, year int, gender string) *PillarGuaItem {
 			yuanYun = GetYuanYun(year)
 		}
 		isMale := (gender == "男")
-		isYangNian := IsYangGan(gan)
+		isYangNian := IsYangGan(nianGan)
 		if yuanYun == "上元" {
 			if isMale {
 				return "艮"
@@ -542,9 +641,9 @@ func PillarQiGua(gan, zhi string, year int, gender string) *PillarGuaItem {
 // QinGuaFromSizhu 四柱四亲配卦
 func QinGuaFromSizhu(sizhu SiZhu, year int, gender string) PillarGuaSet {
 	return PillarGuaSet{
-		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, year, gender),
-		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, year, gender),
-		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, year, gender),
-		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, year, gender),
+		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, sizhu.Nian.Gan, year, gender),
+		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, sizhu.Nian.Gan, year, gender),
+		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, sizhu.Nian.Gan, year, gender),
+		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, sizhu.Nian.Gan, year, gender),
 	}
 }

@@ -188,6 +188,8 @@ func HandleCalculationResult(c *gin.Context) {
 
 	calcResult := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
 	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
+	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
+	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
@@ -324,6 +326,7 @@ func HandleCalculationResult(c *gin.Context) {
 			},
 			"huangJiCalc": hj.Detail.Calc,
 			"qinqi":       qinqi,
+			"liuqinChuKe": liuqinChuKe,
 			"ming_pan":    tw.MingPan,
 			"yuan_flow":   tw.YuanFlow,
 			"liu_nian":    tw.LiuNian,
@@ -451,9 +454,9 @@ func HandleCalibrate(c *gin.Context) {
 
 	if err := SafeGo(func(ctx context.Context) {
 		if _, err := storage.UserDB.ExecContext(ctx, `
-			INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence)
-			VALUES (?, ?, ?, ?)
-		`, userId, string(ptJson), adjVal, confVal); err != nil {
+			INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence, created_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, userId, string(ptJson), adjVal, confVal, time.Now().UTC().Format("2006-01-02T15:04:05.000Z")); err != nil {
 			log.Printf("[DB] 保存考刻记录失败: %v", err)
 		}
 	}); err != nil {

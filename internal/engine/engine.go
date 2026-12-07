@@ -43,13 +43,17 @@ func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcRe
 	sizhu, lunar := GetSiZhu(year, month, day, hour, minute)
 	baziNums := GetBaZiNums(sizhu)
 	guaInfo := GetQiGua(sizhu, baziNums, gender, year)
+	guaInfo.WinterHalf = IsWinterHalf(lunar)
+	guaInfo.YangMonth = IsYangMonthZhi(sizhu.Yue.Zhi)
 	yuanTang := GetYuanTang(guaInfo, hour, gender, month)
+	yuanTang.KeepYao = BianKeepsYao(guaInfo, yuanTang.Yao)
 
-	dongLines := GetBianGua(guaInfo.Lines, yuanTang.Yao)
+	dongLines := BianGuaFor(guaInfo, yuanTang.Yao)
 	houTianLines := GetTianXuanDiZhuan(dongLines)
-	houShang := GetGuaFromLines(houTianLines[3:6])
-	houXia := GetGuaFromLines(houTianLines[0:3])
-	houTianName := GetGuaName(houShang, houXia)
+	// houTianLines 与 GuaInfo.Lines 同为“上→初”排列：[0:3] 是天旋地转后的上卦，[3:6] 是下卦。
+	houShang := GetGuaFromLines(houTianLines[0:3])
+	houXia := GetGuaFromLines(houTianLines[3:6])
+	houTianName := GetGuaName(houXia, houShang) // GetGuaName(下卦, 上卦)
 	houTianFullName := GetGuaFullName(houShang, houXia)
 
 	huNei, huWai := GetHuGua(guaInfo.Lines)
@@ -61,10 +65,10 @@ func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcRe
 	zhiYun := GetZhiYun(guaInfo, yuanTang, guaInfo.Lines, houTianLines)
 
 	pillarGua := PillarGuaSet{
-		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, year, gender),
-		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, year, gender),
-		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, year, gender),
-		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, year, gender),
+		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, sizhu.Nian.Gan, year, gender),
+		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, sizhu.Nian.Gan, year, gender),
+		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, sizhu.Nian.Gan, year, gender),
+		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, sizhu.Nian.Gan, year, gender),
 	}
 
 	lunarInfo := map[string]interface{}{

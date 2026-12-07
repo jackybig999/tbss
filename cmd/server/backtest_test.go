@@ -105,13 +105,13 @@ func TestGateTiebanCore(t *testing.T) {
 	initTestEnv(t)
 
 	// 12.1 单柱起卦 甲子 → 水地比
-	jiazi := engine.PillarQiGua("甲", "子", 1924, "男")
+	jiazi := engine.PillarQiGua("甲", "子", "甲", 1924, "男")
 	if jiazi.FullName != "水地比" {
 		t.Errorf("12.1 甲子起卦 = %s, expected 水地比", jiazi.FullName)
 	}
 
 	// 12.1 年柱戊辰 天水讼
-	wuchen := engine.PillarQiGua("戊", "辰", 1988, "男")
+	wuchen := engine.PillarQiGua("戊", "辰", "戊", 1988, "男")
 	if wuchen.FullName != "天水讼" {
 		t.Errorf("12.1 戊辰起卦 = %s, expected 天水讼", wuchen.FullName)
 	}
@@ -233,9 +233,10 @@ func TestGateGuaBianShu(t *testing.T) {
 		t.Fatalf("灵遁者上下卦 = %s/%s，预期 坎/坤", gold.GuaInfo.Shang, gold.GuaInfo.Xia)
 	}
 	xian, hou := engine.ChartBianShu(&gold.GuaInfo, 1, 7, "男")
-	// 水地比：上坎6、下坤8、外互巽5、内互坤8 → 6858
-	if xian.No != 6858 || xian.Shang != "坎" || xian.Xia != "坤" || xian.HuShang != "巽" || xian.HuXia != "坤" {
-		t.Errorf("先天基本数 = %+v，预期 坎/坤/互上巽/互下坤/6858", xian)
+	// 水地比：二三四爻=坤（内互），三四五爻=艮（外互，爻画 初→上 为 0,0,1）。
+	// 上坎6、下坤8、外互艮7、内互坤8 → 6878。旧断言“外互巽 6858”依据的是错位的 GuaSymbols 爻画表。
+	if xian.No != 6878 || xian.Shang != "坎" || xian.Xia != "坤" || xian.HuShang != "艮" || xian.HuXia != "坤" {
+		t.Errorf("先天基本数 = %+v，预期 坎/坤/互上艮/互下坤/6878", xian)
 	}
 	if hou.No < 1001 || hou.No > 13000 || hou.Shang == "" || hou.Xia == "" {
 		t.Errorf("后天基本数越界 %+v", hou)
@@ -353,15 +354,21 @@ func TestGateDayunAndLiuNian14(t *testing.T) {
 // ============================================================
 
 type TestCaseDef struct {
-	ID                 int
-	Source             string
-	Solar              []int
-	Want               map[string]string
-	Years              []int
-	Hours              []int
-	Facts              engine.KaokeFacts
-	ExpectGuaDagongkai string
-	ExpectGuaSchool    string
+	ID     int
+	Source string
+	Solar  []int
+	Want   map[string]string
+	Years  []int
+	Hours  []int
+	Facts  engine.KaokeFacts
+	// ExpectGuaFull 先天卦全称。有独立书面依据的写在用例注释里；标“快照”的是当前实现输出，
+	// 只用于发现无意改动，不是书面真值。
+	ExpectGuaFull string
+	SnapYao       int    // 快照：元堂爻位
+	SnapHou       string // 快照：后天卦全称
+	// ExpectQin 六亲条文号（坤集表项）。命中判断本身是查表，只能证明表项没被改坏，
+	// 不能证明预测正确；因此额外钉死条文号。
+	ExpectQin          map[string]int
 	ExpectHjYuanHui    int
 	ExpectHjParent0    int
 	ExpectHjYunShiRev  int
@@ -396,11 +403,13 @@ func Test13ClassicCases(t *testing.T) {
 
 	cases := []TestCaseDef{
 		{
+			// 书面依据：mingli.md §3 水地比；docx 起卦规则复算 天数35→1、地数42→2。
 			ID: 1, Source: "灵遁者金标准",
-			Solar:              []int{1988, 7, 11, 1, 30},
-			Want:               map[string]string{"nian": "戊辰", "yue": "己未", "ri": "丁卯", "shi": "辛丑"},
-			Facts:              engine.KaokeFacts{FatherZodiac: "龙", MotherZodiac: "鸡", Siblings: intPtr(3)},
-			ExpectGuaDagongkai: "比",
+			Solar:         []int{1988, 7, 11, 1, 30},
+			Want:          map[string]string{"nian": "戊辰", "yue": "己未", "ri": "丁卯", "shi": "辛丑"},
+			Facts:         engine.KaokeFacts{FatherZodiac: "龙", MotherZodiac: "鸡", Siblings: intPtr(3)},
+			ExpectGuaFull: "水地比", SnapYao: 5, SnapHou: "坤为地",
+			ExpectQin: map[string]int{"父生肖": 9203, "母生肖": 10055, "兄弟人数": 7659},
 		},
 		{
 			ID: 2, Source: "皇极§10乙丑己卯辛未甲午",
@@ -413,8 +422,11 @@ func Test13ClassicCases(t *testing.T) {
 		},
 		{
 			ID: 3, Source: "天机阁",
-			Solar: []int{1985, 3, 22, 9, 30},
-			Facts: engine.KaokeFacts{FatherZodiac: "虎", MotherZodiac: "兔"},
+			Solar:         []int{1985, 3, 22, 9, 30},
+			Want:          map[string]string{"nian": "乙丑", "yue": "己卯", "ri": "庚申", "shi": "辛巳"},
+			Facts:         engine.KaokeFacts{FatherZodiac: "虎", MotherZodiac: "兔"},
+			ExpectGuaFull: "雷水解", SnapYao: 3, SnapHou: "风雷益", // 快照
+			ExpectQin: map[string]int{"父生肖": 9103, "母生肖": 9755},
 		},
 		{
 			ID: 4, Source: "张椿来庚寅甲申丙午甲午",
@@ -424,15 +436,21 @@ func Test13ClassicCases(t *testing.T) {
 			ExpectHjParent0: 9516,
 		},
 		{
+			// 先天卦水风井 = mingli.md §2.1 “水风井卦”（洛书起卦）；书例为天山遁，两者不一致，
+			// 属已知差异，待原书裁决，不在此处断言遁。
 			ID: 5, Source: "曹展硕丁巳丙午壬寅辛丑(书例遁≠洛书)",
 			Want:  map[string]string{"nian": "丁巳", "yue": "丙午", "ri": "壬寅", "shi": "辛丑"},
 			Years: []int{1917}, Hours: []int{1},
-			ExpectGuaSchool: "遁",
+			Facts:         engine.KaokeFacts{FatherZodiac: "虎", MotherZodiac: "狗"},
+			ExpectGuaFull: "水风井", SnapYao: 3, SnapHou: "坎为水",
+			ExpectQin: map[string]int{"父生肖": 9103, "母生肖": 10105},
 		},
 		{
-			ID: 6, Source: "1968-12-30卯(来源己酉 vs 节气)",
-			Solar: []int{1968, 12, 30, 5, 30},
-			Want:  map[string]string{"nian": "己酉", "yue": "丙寅", "ri": "壬戌", "shi": "癸卯"},
+			// 来源写“1968-12-30”是农历腊月三十，对应公历 1969-02-16（立春后，己酉年丙寅月）。
+			ID: 6, Source: "农历1968腊月三十=1969-02-16卯",
+			Solar:         []int{1969, 2, 16, 5, 30},
+			Want:          map[string]string{"nian": "己酉", "yue": "丙寅", "ri": "壬戌", "shi": "癸卯"},
+			ExpectGuaFull: "天风姤", SnapYao: 5, SnapHou: "风火家人", // 快照（五阳卦阳时，docx §四：卯时取第4个阳爻=5爻）
 		},
 		{
 			ID: 7, Source: "Nanphy1951辛卯戊戌丁亥己酉",
@@ -450,26 +468,32 @@ func Test13ClassicCases(t *testing.T) {
 			Years: []int{1935}, Hours: []int{15},
 		},
 		{
+			// 先天卦雷山小过 = mingli.md §2.2。
 			ID: 10, Source: "曹展硕壬寅戊申壬辰辛丑父虎母犬",
 			Want:  map[string]string{"nian": "壬寅", "yue": "戊申", "ri": "壬辰", "shi": "辛丑"},
 			Years: []int{1902}, Hours: []int{1},
-			Facts: engine.KaokeFacts{FatherZodiac: "虎", MotherZodiac: "狗"},
+			Facts:         engine.KaokeFacts{FatherZodiac: "虎", MotherZodiac: "狗"},
+			ExpectGuaFull: "雷山小过", SnapYao: 4, SnapHou: "山地剥",
+			ExpectQin: map[string]int{"父生肖": 9103, "母生肖": 10105},
 		},
 		{
 			ID: 11, Source: "倪海厦乙巳年支巳父蛇",
 			Want:  map[string]string{"nian": "乙巳"},
 			Years: []int{1965}, Hours: []int{12},
-			Facts: engine.KaokeFacts{FatherZodiac: "蛇"},
+			Facts:     engine.KaokeFacts{FatherZodiac: "蛇"},
+			ExpectQin: map[string]int{"父生肖": 9253},
 		},
 		{
 			ID: 12, Source: "灵遁者1928同八字",
-			Solar:              []int{1928, 7, 26, 1, 30},
-			Want:               map[string]string{"nian": "戊辰", "yue": "己未", "ri": "丁卯", "shi": "辛丑"},
-			Facts:              engine.KaokeFacts{FatherZodiac: "龙", MotherZodiac: "鸡", Siblings: intPtr(3)},
-			ExpectGuaDagongkai: "比",
+			Solar:         []int{1928, 7, 26, 1, 30},
+			Want:          map[string]string{"nian": "戊辰", "yue": "己未", "ri": "丁卯", "shi": "辛丑"},
+			Facts:         engine.KaokeFacts{FatherZodiac: "龙", MotherZodiac: "鸡", Siblings: intPtr(3)},
+			ExpectGuaFull: "水地比", SnapYao: 5, SnapHou: "坤为地",
+			ExpectQin: map[string]int{"父生肖": 9203, "母生肖": 10055, "兄弟人数": 7659},
 		},
 		{
-			ID: 13, Source: "烟测1990-05-22",
+			// 烟测：没有书面真值，只检查不崩溃与输出结构完整，不计入算理验证。
+			ID: 13, Source: "烟测1990-05-22(无真值，仅结构检查)",
 			Solar: []int{1990, 5, 22, 14, 30},
 		},
 	}
@@ -515,25 +539,46 @@ func Test13ClassicCases(t *testing.T) {
 		}
 
 		if !found {
-			if c.ID == 6 {
-				t.Logf("Case #%d %s: 节气年柱标注PASS", c.ID, c.Source)
-				passCount++
-				continue
-			}
 			t.Fatalf("Case #%d %s 未找到匹配公历", c.ID, c.Source)
 		}
 
 		sz := calc.Sizhu
-		if c.ExpectGuaDagongkai != "" {
-			if !strings.Contains(calc.GuaInfo.FullName, c.ExpectGuaDagongkai) && !strings.Contains(calc.GuaInfo.Name, c.ExpectGuaDagongkai) {
-				t.Errorf("Case #%d %s 卦名预期 %s，实际 %s", c.ID, c.Source, c.ExpectGuaDagongkai, calc.GuaInfo.FullName)
+		// 四柱：所有给出 Want 的用例都要核对（含直接给公历的）。
+		for key, got := range map[string]string{"nian": gzStr(sz.Nian), "yue": gzStr(sz.Yue), "ri": gzStr(sz.Ri), "shi": gzStr(sz.Shi)} {
+			if w := c.Want[key]; w != "" && w != got {
+				t.Errorf("Case #%d %s %s柱 预期 %s，实际 %s", c.ID, c.Source, key, w, got)
 			}
+		}
+		// 结构完整性：6 爻先天、6 爻后天、卦名非空。
+		if len(calc.XianTianLines) != 6 || len(calc.HouTianLines) != 6 || calc.GuaInfo.FullName == "" || calc.HouTianFullName == "" {
+			t.Errorf("Case #%d %s 卦象结构不完整: %+v", c.ID, c.Source, calc.GuaInfo)
+		}
+		if c.ExpectGuaFull != "" && calc.GuaInfo.FullName != c.ExpectGuaFull {
+			t.Errorf("Case #%d %s 先天卦预期 %s，实际 %s", c.ID, c.Source, c.ExpectGuaFull, calc.GuaInfo.FullName)
+		}
+		if c.SnapYao != 0 && calc.YuanTang.Yao != c.SnapYao {
+			t.Errorf("Case #%d %s 元堂快照 %d爻，实际 %d爻", c.ID, c.Source, c.SnapYao, calc.YuanTang.Yao)
+		}
+		if c.SnapHou != "" && calc.HouTianFullName != c.SnapHou {
+			t.Errorf("Case #%d %s 后天卦快照 %s，实际 %s", c.ID, c.Source, c.SnapHou, calc.HouTianFullName)
 		}
 
 		if c.Facts.FatherZodiac != "" || c.Facts.MotherZodiac != "" || c.Facts.Siblings != nil {
+			// 注意：VerifyQinFacts 直接用所填生肖查坤集表，不读四柱，所以这一段只证明“表项完整、条文号对应”，
+			// 不能证明起卦或六亲爻链算对；链路是否正确由 TestLiuQinChuKeBookExample、TestLiuQinChainIndependentSource 把关。
 			v := engine.VerifyQinFacts(sz, "男", c.Facts)
-			if v.Verified == 0 {
-				t.Errorf("Case #%d %s 事实校验失败", c.ID, c.Source)
+			// 每一项事实都必须命中；不再只要“任一项命中”。
+			if v.Total == 0 || v.Verified != v.Total {
+				t.Errorf("Case #%d %s 坤集表项校验(不读四柱) %d/%d，应全部命中: %+v", c.ID, c.Source, v.Verified, v.Total, v.Checks)
+			}
+			got := map[string]engine.CheckItem{}
+			for _, ck := range v.Checks {
+				got[ck.Item] = ck
+			}
+			for item, no := range c.ExpectQin {
+				if got[item].Number != no {
+					t.Errorf("Case #%d %s %s 条文号预期 %d，实际 %d", c.ID, c.Source, item, no, got[item].Number)
+				}
 			}
 		}
 
@@ -768,5 +813,176 @@ func TestGuestRecordsRequireAdminAuth(t *testing.T) {
 	}
 	if got := request(adminToken).Code; got != http.StatusOK {
 		t.Fatalf("管理员游客记录请求状态码 = %d，期望 %d", got, http.StatusOK)
+	}
+}
+
+// 六亲爻链（docx §十二）：甲子年 → 水地比 → 最近世的父母爻乙巳 → 乾宫甲流度“巳”9253、坤宫甲流度“巳”9855。
+func TestLiuQinChuKeBookExample(t *testing.T) {
+	initTestEnv(t)
+	sz := engine.SiZhu{
+		Nian: engine.Pillar{Gan: "甲", Zhi: "子"}, Yue: engine.Pillar{Gan: "庚", Zhi: "午"},
+		Ri: engine.Pillar{Gan: "乙", Zhi: "丑"}, Shi: engine.Pillar{Gan: "甲", Zhi: "申"},
+	}
+	items := engine.LiuqinChuKe(sz, 1924, "男")
+	byItem := map[string]engine.LiuqinChuKeItem{}
+	for _, it := range items {
+		byItem[it.Item] = it
+	}
+	father, mother := byItem["父"], byItem["母"]
+	if father.Gua != "水地比" || father.Chosen == nil || father.Chosen.Zhi != "巳" || father.Hit == nil || father.Hit.Number != 9253 {
+		t.Errorf("父 = %+v，书例应为 水地比/巳/9253", father)
+	}
+	if mother.Chosen == nil || mother.Chosen.Zhi != "巳" || mother.Hit == nil || mother.Hit.Number != 9855 {
+		t.Errorf("母 = %+v，书例应为 巳/9855", mother)
+	}
+	art, _ := storage.GetArticleFromCache(9253)
+	if art == nil || !strings.Contains(art.OriginalText, "蛇") {
+		t.Errorf("9253 条文应含“蛇”，实际 %+v", art)
+	}
+}
+
+// 六亲爻链对已知六亲事实的情况（仅记录，不作断言）：初刻是否就是事实本身，不是则差几格。
+// docx 只说“初刻不中可推进”，推进量与方向未定，所以这里不把它当通过/失败。
+func TestLiuQinChuKeAgainstKnownFacts(t *testing.T) {
+	initTestEnv(t)
+	type c struct {
+		name           string
+		sz             engine.SiZhu
+		year           int
+		father, mother string
+	}
+	mk := func(a, b, c2, d string) engine.SiZhu {
+		r := []rune(a + b + c2 + d)
+		return engine.SiZhu{
+			Nian: engine.Pillar{Gan: string(r[0]), Zhi: string(r[1])}, Yue: engine.Pillar{Gan: string(r[2]), Zhi: string(r[3])},
+			Ri: engine.Pillar{Gan: string(r[4]), Zhi: string(r[5])}, Shi: engine.Pillar{Gan: string(r[6]), Zhi: string(r[7])},
+		}
+	}
+	cases := []c{
+		{"灵遁者戊辰", mk("戊辰", "己未", "丁卯", "辛丑"), 1988, "辰", "酉"},
+		{"曹展硕丁巳", mk("丁巳", "丙午", "壬寅", "辛丑"), 1917, "寅", "戌"},
+		{"曹展硕壬寅", mk("壬寅", "戊申", "壬辰", "辛丑"), 1902, "寅", "戌"},
+	}
+	idx := func(z string) int {
+		for i, v := range engine.ZodiacList {
+			if v == z {
+				return i
+			}
+		}
+		return -1
+	}
+	for _, cs := range cases {
+		for _, it := range engine.LiuqinChuKe(cs.sz, cs.year, "男") {
+			if it.Item != "父" && it.Item != "母" {
+				continue
+			}
+			want := cs.father
+			if it.Item == "母" {
+				want = cs.mother
+			}
+			if it.Chosen == nil {
+				t.Logf("%s %s：%s %s宫 %s；%s", cs.name, it.Item, it.Gua, it.Palace, it.Pillar, it.Note)
+				continue
+			}
+			step := (idx(want) - idx(it.Chosen.Zhi) + 12) % 12
+			t.Logf("%s %s：%s(%s宫) 取%d爻 %s → 初刻 %v，事实 %s，需顺推 %d 格", cs.name, it.Item, it.Gua, it.Palace, it.Chosen.Pos, it.Chosen.Zhi, it.Hit != nil, want, step)
+		}
+	}
+}
+
+// 独立来源（网络转载的《铁板神数详细取法》等，非大公开原书页，版本可能有差异）：
+//   - 天地否卦，父母爻为乙未，查乾宫甲流度“未”得 9353“父命羊年生方合”，坤宫甲流度“未”得 9955；
+//   - 乾宫甲流度 子9003 起每格加 50（共 12 格），坤宫甲流度 子9605 起每格加 50。
+//
+// 用来旁证六亲爻链从“卦”到“初刻”的选爻与表数据（最近世的父母爻：初爻未，而不是上爻戌）。
+// 注意：该来源称“乙未年生人起天地否”，而 docx 的起卦规则对乙未（奇数和 5 须寄宫）得坤为地，
+// 两家起卦在五寄宫上不同，此处不断言起卦，只从卦开始核对。
+func TestLiuQinChainIndependentSource(t *testing.T) {
+	initTestEnv(t)
+	g, ok := engine.BuildLiuqinGua("乾", "坤")
+	if !ok || g.Name != "否" || g.Palace != "乾" {
+		t.Fatalf("否卦排盘 = %+v ok=%v", g, ok)
+	}
+	c := g.NearestQinYao("父母", true)
+	if len(c) != 1 || c[0].Pos != 1 || c[0].Zhi != "未" {
+		t.Fatalf("否卦最近世的父母爻 = %+v，独立来源为 初爻乙未", c)
+	}
+	if h := engine.KunjiLookup("乾宫甲流度", c[0].Zhi, true); h == nil || h.Number != 9353 {
+		t.Errorf("乾宫甲流度 未 = %+v，独立来源为 9353", h)
+	}
+	if h := engine.KunjiLookup("坤宫甲流度", c[0].Zhi, true); h == nil || h.Number != 9955 {
+		t.Errorf("坤宫甲流度 未 = %+v，独立来源为 9955", h)
+	}
+	for i, z := range engine.ZodiacList {
+		if h := engine.KunjiLookup("乾宫甲流度", z, true); h == nil || h.Number != 9003+50*i {
+			t.Errorf("乾宫甲流度 %s = %+v，独立来源为 %d", z, h, 9003+50*i)
+		}
+		if h := engine.KunjiLookup("坤宫甲流度", z, true); h == nil || h.Number != 9605+50*i {
+			t.Errorf("坤宫甲流度 %s = %+v，独立来源为 %d", z, h, 9605+50*i)
+		}
+	}
+}
+
+// 测算接口新增 data.liuqinChuKe：六亲爻链的推导记录，填了亲属生肖时带“顺推格数”。
+func TestCalculateReturnsLiuqinChuKe(t *testing.T) {
+	initTestEnv(t)
+	gin.SetMode(gin.TestMode)
+	r := api.SetupRouter(filepath.Join("public"))
+	body := `{"year":1988,"month":7,"day":11,"hour":1,"minute":30,"gender":"男","fatherZodiac":"龙","motherZodiac":"鸡"}`
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/api/calculate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("POST /api/calculate code=%d body=%s", w.Code, w.Body.String())
+	}
+	var res struct {
+		Data struct {
+			LiuqinChuKe []struct {
+				Item   string `json:"item"`
+				Gua    string `json:"gua"`
+				Palace string `json:"palace"`
+				Fact   string `json:"fact"`
+				Steps  *int   `json:"steps"`
+				Text   string `json:"text"`
+				Note   string `json:"note"`
+				Hit    *struct {
+					Number int `json:"number"`
+				} `json:"hit"`
+			} `json:"liuqinChuKe"`
+			GuaInfo struct {
+				WinterHalf *bool `json:"winterHalf"`
+				YangMonth  *bool `json:"yangMonth"`
+			} `json:"guaInfo"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, it := range res.Data.LiuqinChuKe {
+		if it.Gua == "" || it.Palace == "" {
+			t.Errorf("%s 缺卦或宫: %+v", it.Item, it)
+		}
+		if it.Hit == nil {
+			// 卦中没有对应六亲爻（伏神）或并列时不查表，必须说明原因。灵遁者日柱丁卯起水山蹇，兑宫无木爻，妻属此情形。
+			if it.Note == "" {
+				t.Errorf("%s 未查表却没有说明: %+v", it.Item, it)
+			}
+			continue
+		}
+		if it.Text == "" {
+			t.Errorf("%s 命中 %d 却没有条文原文", it.Item, it.Hit.Number)
+		}
+		got[it.Item] = it.Hit.Number
+		if (it.Item == "父" || it.Item == "母") && (it.Steps == nil || it.Fact == "") {
+			t.Errorf("%s 填了生肖却没有 steps: %+v", it.Item, it)
+		}
+	}
+	if len(res.Data.LiuqinChuKe) != 3 || got["父"] == 0 || got["母"] == 0 { // 父、母、妻 三条，父母必须查到
+		t.Errorf("liuqinChuKe = %+v 命中 %v，应有 父 母 妻 三条且父母已查到", res.Data.LiuqinChuKe, got)
+	}
+	if res.Data.GuaInfo.WinterHalf == nil || res.Data.GuaInfo.YangMonth == nil {
+		t.Errorf("guaInfo 应带 winterHalf、yangMonth 字段")
 	}
 }
