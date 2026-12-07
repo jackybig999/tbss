@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -147,5 +148,115 @@ func TestKunjiZaiPiTable(t *testing.T) {
 	}
 	if hit != 11 {
 		t.Errorf("岁标签吻合 %d/12，应为 11", hit)
+	}
+}
+
+// 甲宫密数（表 12）按库文裁决后的三处修正：每个槽位的库文必须是该槽干支的登科文。
+func TestKunjiJiaGongCorrections(t *testing.T) {
+	initTestEnv(t)
+	tb := engine.GetKunjiTable("甲宫密数")
+	if tb == nil {
+		t.Fatal("缺少甲宫密数表")
+	}
+	have := map[int]string{}
+	for _, r := range tb.Rows {
+		have[r.Number] = r.Key
+	}
+	for _, w := range []struct {
+		no  int
+		key string
+		gz  string
+	}{{5958, "丑刻", "辛丑"}, {8491, "丑刻", "己丑"}, {8807, "未刻", "己未"}} {
+		if have[w.no] != w.key {
+			t.Errorf("甲宫密数应含 %s %d，实际 %q", w.key, w.no, have[w.no])
+			continue
+		}
+		if a := engine.ArticleLite(w.no); a == nil || !strings.Contains(a.OriginalText, w.gz+"之年") {
+			t.Errorf("%d 库文应含 %s之年，实际 %v", w.no, w.gz, a)
+		}
+	}
+	for _, old := range []int{5959, 8307} {
+		if _, ok := have[old]; ok {
+			t.Errorf("旧号 %d 应已被替换", old)
+		}
+	}
+	// 丑刻补齐 5 槽（乙丁己辛癸），行数 19→20。
+	n := 0
+	for _, r := range tb.Rows {
+		if r.Key == "丑刻" {
+			n++
+		}
+	}
+	if n != 5 {
+		t.Errorf("丑刻应有 5 行，实际 %d", n)
+	}
+	// 斗宫表不动：4092 仍在子刻。
+	if dou := engine.GetKunjiTable("斗宫密数"); dou == nil || dou.Rows[0].Number != 4092 {
+		t.Errorf("斗宫密数首行应仍为 4092，实际 %+v", dou)
+	}
+	// 重复加载不应重复补行。
+	kd := engine.GetKunjiData()
+	cnt := 0
+	for _, tt := range kd.Tables {
+		if tt.Id == 12 {
+			cnt = len(tt.Rows)
+		}
+	}
+	if cnt != 20 {
+		t.Errorf("表 12 应为 20 行，实际 %d", cnt)
+	}
+}
+
+// 库内中文年数 → 整数（一…九、十、十一…、廿、廿三、拾壹、拾贰、二十一、两）。
+func cnYears(s string) int {
+	d := map[rune]int{'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '壹': 1, '贰': 2}
+	r := []rune(s)
+	switch {
+	case len(r) == 1 && (r[0] == '十' || r[0] == '拾'):
+		return 10
+	case r[0] == '廿':
+		if len(r) == 1 {
+			return 20
+		}
+		return 20 + d[r[1]]
+	case r[0] == '十' || r[0] == '拾':
+		return 10 + d[r[1]]
+	case len(r) >= 2 && (r[1] == '十' || r[1] == '拾'):
+		v := d[r[0]] * 10
+		if len(r) == 3 {
+			v += d[r[2]]
+		}
+		return v
+	}
+	return d[r[0]]
+}
+
+// 年龄差四表：每行库文必须以表名前缀开头并写明该行年数。
+func TestKunjiAgeDiffTables(t *testing.T) {
+	initTestEnv(t)
+	re := regexp.MustCompile(`^(妻小|夫大|妻大|夫小)([一二两三四五六七八九十拾壹贰廿]+)[年岁]`)
+	cases := []struct {
+		name, prefix string
+		rows         int
+	}{
+		{"年龄差·妻小N年", "妻小", 24}, {"年龄差·夫大N年", "夫大", 23}, {"年龄差·妻大N年", "妻大", 6}, {"年龄差·夫小N年", "夫小", 3},
+	}
+	for _, c := range cases {
+		tb := extraTable(t, c.name, c.rows)
+		for i, r := range tb.Rows {
+			a := engine.ArticleLite(r.Number)
+			if a == nil {
+				t.Fatalf("%s %d 库里无条文", c.name, r.Number)
+			}
+			body := a.OriginalText[strings.Index(a.OriginalText, "：")+len("："):]
+			m := re.FindStringSubmatch(body)
+			if m == nil || m[1] != c.prefix || cnYears(m[2]) != i+1 {
+				t.Errorf("%s 第 %d 行 %d 库文 %q 应为“%s%d年”", c.name, i+1, r.Number, a.OriginalText, c.prefix, i+1)
+			}
+		}
+	}
+	// 倪匡命书“妻小三岁，姻缘定数”→ 9042。
+	if hit := engine.KunjiLookup("年龄差·妻小N年", "3年", true); hit == nil || hit.Number != 9042 {
+		t.Errorf("妻小3年应为 9042，实际 %+v", hit)
 	}
 }

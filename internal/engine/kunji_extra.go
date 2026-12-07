@@ -21,7 +21,11 @@ import "fmt"
 //   - 32 重木甲流度（丧妻再娶妻命甲子…癸亥，60 条，9818 起每条 +10）：库文 59/60 含对应干支（10098 库文写丁巳，书表位为辛巳）；
 //   - 33 重金甲流度（丧夫再嫁夫命，60 条，11126 起每条 +10）：库文 49/60 含对应干支，其余 11 条库文干支与表位不同
 //     （如 11226 表位甲寅、库文“主嫁甲辰之夫”），属库文与书表不一致，逐行在备注里标明，未裁决；
-//   - 34 再匹卦（男女再婚之岁，11282 起每条 +10，每条两岁）：库岁标签 11/12 吻合（11342 书为 33–34 岁，库标 35–36 岁）。
+//   - 34 再匹卦（男女再婚之岁，11282 起每条 +10，每条两岁）：库岁标签 11/12 吻合（11342 书为 33–34 岁，库标 35–36 岁）；
+//   - 35–38 夫妻年龄差表（妻小N年、夫大N年、妻大N年、夫小N年）：十九法书里没有，是通读库文时发现的整块条文
+//     （妻小 9022 起 24 条、夫大 9305 起 23 条、妻大 9761 起 6 条，均每条 +10；夫小只有 9000/9007/9017 三条，间隔不规则）。
+//     依据：库文逐条写明“妻小三年”等年数（见测试）；董慕节给倪匡的命书有“妻小三岁，姻缘定数”，倪匡自述“一点也不差”，
+//     对应 9042“妻小三年，姻缘注定”（倪匡亲述的论坛转录，非原件）。表只按字面给出“妻比夫小几年”等，不断言男命女命各用哪张。
 // 60 条表的干支次序：每个地支依次配同阴阳的五个天干（子：甲丙戊庚壬，丑：乙丁己辛癸…）。
 
 // 号码各位按“甲1 丙2 戊3 庚4 壬5 乙6 丁7 己8 辛9 癸0”还原成四干，与库内表的“密码”列同一习惯。
@@ -142,6 +146,27 @@ func zaiPiRows() [][]interface{} {
 	return rows
 }
 
+// ageDiffRows 年龄差表：第 i 项（i 从 0 起）对应 N=i+1 年，号 = start + 10×i。
+func ageDiffRows(start, count int, note string) func() [][]interface{} {
+	return func() [][]interface{} {
+		rows := make([][]interface{}, 0, count)
+		for i := 0; i < count; i++ {
+			n := start + 10*i
+			rows = append(rows, []interface{}{fmt.Sprintf("%d年", i+1), kunjiPassword(n), n, note})
+		}
+		return rows
+	}
+}
+
+func fuXiaoRows() [][]interface{} {
+	note := "库内仅三条且号间隔不规则（9000/9007/9017）；库文逐条核对"
+	rows := make([][]interface{}, 0, 3)
+	for i, n := range []int{9000, 9007, 9017} {
+		rows = append(rows, []interface{}{fmt.Sprintf("%d年", i+1), kunjiPassword(n), n, note})
+	}
+	return rows
+}
+
 var kunjiExtraSpecs = []kunjiExtraSpec{
 	{27, "兄弟甲流度·兄", "查兄生肖", zodiacRows(10340)},
 	{28, "兄弟甲流度·弟", "查弟生肖", zodiacRows(11014)},
@@ -149,14 +174,94 @@ var kunjiExtraSpecs = []kunjiExtraSpec{
 	{30, "兄弟甲流度·妹", "查妹生肖", zodiacRows(11284)},
 	{31, "乙宫密数(六亲篇)", "按刻考六亲（乙寅/乙巳/乙申/乙亥刻）", yiGongTable},
 	{32, "重木甲流度(60甲子)", "查丧妻再娶之妻生年干支", ganzhiRows(9818, map[int]string{10098: "库文写丁巳，书表位为辛巳"}, "十九法秘解第十四章·书页43–44；库文核对干支")},
-	{33, "重金甲流度(60甲子)", "查丧夫再嫁之夫生年干支", ganzhiRows(11126, zhongJinNotes(), "十九法秘解第十三章·书页42–43；库文核对干支")},
+	{33, "重金甲流度(60甲子)", "查丧夫后改嫁之夫生年干支（书称“再嫁”，库文写“三嫁/主嫁”，旧表10同号称三嫁；再嫁见表9 12406 起）", ganzhiRows(11126, zhongJinNotes(), "十九法秘解第十三章·书页42–43；库文核对干支")},
 	{34, "再匹卦(再婚之岁)", "查男女再婚之岁（每条两岁）", zaiPiRows},
+	{35, "年龄差·妻小N年", "查妻比夫小几年（1–24年）", ageDiffRows(9022, 24, "库文逐条核对年数；倪匡命书“妻小三岁”对应9042")},
+	{36, "年龄差·夫大N年", "查夫比妻大几年（1–23年）", ageDiffRows(9305, 23, "库文逐条核对年数")},
+	{37, "年龄差·妻大N年", "查妻比夫大几年（1–6年）", ageDiffRows(9761, 6, "库文逐条核对年数")},
+	{38, "年龄差·夫小N年", "查夫比妻小几年（库内仅1–3年）", fuXiaoRows},
 }
 
 const kunjiExtraNote = "十九法秘解第三法·书页6–8；库文逐条核对生肖"
 
+// 甲宫密数（表 12）的三处修正，依据库文逐条裁决（2026-12，书页：十九法秘解第四部分第二章，书页55–56）：
+//   - 丑刻 5959→5958：库 5958“辛丑之年名登黄甲”，书页同号；5959 是“57–58岁”的诗句，不是登科年；
+//   - 丑刻补 8491：库“己丑之年，名登金榜”，书页同号，应用表原缺这一槽（丑刻应为乙丁己辛癸五个丑年）；
+//   - 未刻 8307→8807：库 8807“己未之年，名登金榜”。v3.6 表把“己”读成“戊”得 8307，
+//     十九法书页把“癸”读成“甲”得 8817，两者各与 8807 只差一位，库文正是该槽的干支。
+//
+// 未改：斗宫表（表 11）与书页有 4192/7411/7228/4754/7551/7664 等差异，但这些书页号的库文都不是该槽的年份登科文
+// （如 4754 为“大限已尽”），应用表的 4092/7282/4750/7531 反而是库内“甲子/乙卯/辛卯/庚午之年”登科文，故保持原表；
+// 子刻戊子、卯刻己卯、酉刻辛酉等槽位两边都没有年份文，无依据可裁，不动。
+type kunjiRowPatch struct {
+	tableID, oldNo, newNo int
+	note                  string
+}
+
+var kunjiRowPatches = []kunjiRowPatch{
+	{12, 5959, 5958, "已按库文与书页校正：原5959库文非登科年，5958为“辛丑之年名登黄甲”"},
+	{12, 8307, 8807, "已按库文校正：原8307(v3.6)与8817(书页)各误读一字，8807为“己未之年，名登金榜”"},
+}
+
+// 补入的行：插在同一表中最后一个同刻行之后。
+var kunjiRowAdds = []struct {
+	tableID int
+	key     string
+	no      int
+	note    string
+}{
+	{12, "丑刻", 8491, "补：库文“己丑之年，名登金榜”，书页55同号；原表缺丑刻第五槽"},
+}
+
+func rowNumber(r []interface{}) int {
+	switch v := r[2].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	}
+	return 0
+}
+
+// applyKunjiRowPatches 对已加载的表做上述修正；重复调用无副作用。
+func applyKunjiRowPatches(kd *KunjiData) {
+	for ti := range kd.Tables {
+		t := &kd.Tables[ti]
+		for _, p := range kunjiRowPatches {
+			if t.Id != p.tableID {
+				continue
+			}
+			for ri, r := range t.Rows {
+				if len(r) >= 4 && rowNumber(r) == p.oldNo {
+					t.Rows[ri] = []interface{}{r[0], kunjiPassword(p.newNo), p.newNo, p.note}
+				}
+			}
+		}
+		for _, a := range kunjiRowAdds {
+			if t.Id != a.tableID {
+				continue
+			}
+			exists, last := false, -1
+			for ri, r := range t.Rows {
+				if len(r) >= 3 && rowNumber(r) == a.no {
+					exists = true
+				}
+				if len(r) >= 1 && fmt.Sprint(r[0]) == a.key {
+					last = ri
+				}
+			}
+			if exists || last < 0 {
+				continue
+			}
+			row := []interface{}{a.key, kunjiPassword(a.no), a.no, a.note}
+			t.Rows = append(t.Rows[:last+1], append([][]interface{}{row}, t.Rows[last+1:]...)...)
+		}
+	}
+}
+
 // withKunjiExtras 在已有表后追加补充表；同 id 已存在时不重复追加。
 func withKunjiExtras(kd *KunjiData) {
+	applyKunjiRowPatches(kd)
 	have := map[int]bool{}
 	for _, t := range kd.Tables {
 		have[t.Id] = true
