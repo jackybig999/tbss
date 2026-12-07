@@ -190,6 +190,7 @@ func HandleCalculationResult(c *gin.Context) {
 	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
 	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
 	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
+	huangJiKaoKe := engine.HuangJiKaoKeMother(calcResult.Sizhu, req.MotherZodiac) // 未填母亲生肖时为 nil
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
@@ -324,13 +325,14 @@ func HandleCalculationResult(c *gin.Context) {
 				"yuanHui":   hj.Detail.YuanHui,
 				"yunShiRev": hj.Detail.YunShiRev,
 			},
-			"huangJiCalc": hj.Detail.Calc,
-			"qinqi":       qinqi,
-			"liuqinChuKe": liuqinChuKe,
-			"ming_pan":    tw.MingPan,
-			"yuan_flow":   tw.YuanFlow,
-			"liu_nian":    tw.LiuNian,
-			"liu_nian_14": tw.LiuNian14,
+			"huangJiCalc":  hj.Detail.Calc,
+			"qinqi":        qinqi,
+			"liuqinChuKe":  liuqinChuKe,
+			"huangJiKaoKe": huangJiKaoKe,
+			"ming_pan":     tw.MingPan,
+			"yuan_flow":    tw.YuanFlow,
+			"liu_nian":     tw.LiuNian,
+			"liu_nian_14":  tw.LiuNian14,
 			"tiaowen": gin.H{
 				"ming_pan":     tw.MingPan,
 				"yuan_flow":    tw.YuanFlow,

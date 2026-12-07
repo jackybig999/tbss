@@ -986,3 +986,45 @@ func TestCalculateReturnsLiuqinChuKe(t *testing.T) {
 		t.Errorf("guaInfo 应带 winterHalf、yangMonth 字段")
 	}
 }
+
+// docx §十三 皇极书例（乙丑 己卯 辛未 甲午）：初刻 9615 母命丙子；不中推进 30 分 9645 母命壬子……
+// 条文库中 9615/9645/9675/9705 的库文已与书、与推进规律核对。
+func TestHuangJiKaoKeMotherBookExample(t *testing.T) {
+	initTestEnv(t)
+	sz := engine.SiZhu{
+		Nian: engine.Pillar{Gan: "乙", Zhi: "丑"}, Yue: engine.Pillar{Gan: "己", Zhi: "卯"},
+		Ri: engine.Pillar{Gan: "辛", Zhi: "未"}, Shi: engine.Pillar{Gan: "甲", Zhi: "午"},
+	}
+	cases := []struct {
+		fact string
+		step int
+		no   int
+		text string
+	}{
+		{"子", 0, 9615, "母命丙子"},
+		{"鼠", 0, 9615, "母命丙子"},
+		{"壬子", 1, 9645, "母命壬子"},
+		{"丑", 2, 9675, "母命己丑"},
+		{"虎", 3, 9705, "母命虎年"},
+	}
+	for _, c := range cases {
+		got := engine.HuangJiKaoKeMother(sz, c.fact)
+		if got == nil || !got.Found || got.Step != c.step || got.Number != c.no || !strings.Contains(got.Text, c.text) {
+			t.Errorf("母命 %s：期望 第%d步 %d %s，实际 %+v", c.fact, c.step, c.no, c.text, got)
+		}
+	}
+	if got := engine.HuangJiKaoKeMother(sz, "<script>"); got == nil || got.Found || got.Fact != "" {
+		t.Errorf("无法识别的生肖应被忽略且不回显: %+v", got)
+	}
+	// 未能核实：书例“9615 + 会数 900 = 10515，此命生人五旬之外必扬眉”，本库 10515 的库文不是这句。
+	hj := engine.CalculateHuangJi(sz, 0)
+	art, _ := storage.GetArticleFromCache(hj.Detail.KaoFuMuHui)
+	if hj.Detail.KaoFuMuHui != 10515 || art == nil {
+		t.Fatalf("会数加法应得 10515，实际 %d", hj.Detail.KaoFuMuHui)
+	}
+	if strings.Contains(art.OriginalText, "五旬之外必扬眉") {
+		t.Logf("10515 与书例一致")
+	} else {
+		t.Logf("未能核实：书例称 10515 为“此命生人五旬之外必扬眉”，本库实为 %q；会数之后的加数链不输出为结论", art.OriginalText)
+	}
+}

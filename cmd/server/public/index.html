@@ -1506,6 +1506,27 @@ function renderLiuqinChuKe(list) {
       </div>
     </div>`;
 }
+// 皇极考母刻分校正：初刻不中每步 +30 向后找，直到母命条文与所填生肖对上（书例 9615→9645）
+function renderHuangJiKaoKe(it) {
+  if (!it) return '';
+  let body;
+  if (it.found) {
+    body = `<div>初刻后推进 <strong>${esc(it.step)}</strong> 步（每步 +30 分），校正号 <strong>${esc(it.number)}</strong></div>
+      <div style="margin-top:6px;">${esc(it.text)}</div>`;
+  } else {
+    body = `<div style="color:var(--c-red);">${esc(it.note || '未找到')}</div>`;
+  }
+  return `
+    <div class="section-card">
+      <div class="section-header">皇极考母 · 刻分校正 ${BADGE.indep}</div>
+      <div class="section-body">
+        ${body}
+        <div class="chain-note">
+          只校正到母命条文，与书例 9615、9645 一致。<strong>书里“校正后再加会数、运数、流年”的后续链条未能在条文库中核实（书例 10515 的库文对不上），故不输出。</strong>
+        </div>
+      </div>
+    </div>`;
+}
 function getGender() {
   return document.querySelector('.gender-option.active').dataset.val;
 }
@@ -1597,7 +1618,8 @@ async function calculate() {
       zhangchunlai: data.tiaowen.zhangchunlai,
       school_flag: data.tiaowen.school_flag,
       yaoHours: data.yaoHours,
-      liuqinChuKe: data.liuqinChuKe || []
+      liuqinChuKe: data.liuqinChuKe || [],
+      huangJiKaoKe: data.huangJiKaoKe || null
     };
     const hj = calcData.huangJi || {};
     calcData.huangJi = {
@@ -1923,7 +1945,7 @@ function renderResult(data) {
           ${yuanList.map(art => `<div class="tiaowen-item" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;"><strong>条文 ${art.tiaowen_no}</strong>${art.hj_role ? `<span style="margin-left:8px;color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role)}</span>` : ''}<div>${esc(art.original_text || '')}</div></div>`).join('') || '<div style="color:#888;">暂无加则号</div>'}
         </div>
       </div>`;
-    return renderLiuqinChuKe(data.liuqinChuKe) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
+    return renderLiuqinChuKe(data.liuqinChuKe) + renderHuangJiKaoKe(data.huangJiKaoKe) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
   })();
 
   // 用户端结果展示：严格屏蔽复杂推导演算法式，仅展示排盘结果、命盘条文与逐年流年断语
