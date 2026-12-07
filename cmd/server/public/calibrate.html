@@ -57,6 +57,10 @@
     </form>
     <div id="result" class="result" style="display:none;"></div>
     <script>
+        // HTML 转义：接口返回的文本一律先转义再拼进页面
+        function esc(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
         const form = document.getElementById('calibrateForm');
         const submitBtn = document.getElementById('submitBtn');
         const resultDiv = document.getElementById('result');
@@ -87,24 +91,24 @@
                 });
                 const data = await res.json();
                 if (!data.success) {
-                    resultDiv.innerHTML = '<p class="error">失败：' + (data.error || data.message) + '</p>';
+                    resultDiv.innerHTML = '<p class="error">失败：' + esc(data.error || data.message) + '</p>';
                     return;
                 }
                 const checks = ((data.qinqi && data.qinqi.checks) || []).map(c =>
-                    '<div class="check">' + c.item + ' → ' + (c.number || '') + ' ' + (c.text || '') + (c.matched ? ' ✓' : '') + '</div>'
+                    '<div class="check">' + esc(c.item) + ' → ' + esc(c.number || '') + ' ' + esc(c.text || '') + (c.matched ? ' ✓' : '') + '</div>'
                 ).join('');
                 const locks = ((data.keLock && data.keLock.locks) || []).map(c =>
-                    '<div class="check">' + c.item + ' ' + (c.method || '') + (c.matched ? ' ✓' : ' 未锁') + '</div>'
+                    '<div class="check">' + esc(c.item) + ' ' + esc(c.method || '') + (c.matched ? ' ✓' : ' 未锁') + '</div>'
                 ).join('');
                 resultDiv.innerHTML =
-                    '<h3 class="success">坤集 ' + (data.keHits || '') + ' ／ 考刻锁 ' + (data.keLockHits || '') + '</h3>' +
-                    '<p>可信度：' + data.confidence + '（' + data.confidenceLevel + '）</p>' +
-                    '<p>' + (data.note || '') + '</p>' +
+                    '<h3 class="success">坤集 ' + esc(data.keHits || '') + ' ／ 考刻锁 ' + esc(data.keLockHits || '') + '</h3>' +
+                    '<p>可信度：' + esc(data.confidence) + '（' + esc(data.confidenceLevel) + '）</p>' +
+                    '<p>' + esc(data.note || '') + '</p>' +
                     '<h4>六亲</h4>' + checks +
                     '<h4>考刻锁</h4>' + locks +
                     '<p>直查是生肖对表。锁刻只认初刻、一步加减 10、30、50，或对宫。母鸡可以直查到 10055，但不是从辰年初刻一步走到，所以不锁时刻。</p>';
             } catch (err) {
-                resultDiv.innerHTML = '<p class="error">请求失败：' + err.message + '</p>';
+                resultDiv.innerHTML = '<p class="error">请求失败：' + esc(err.message) + '</p>';
             } finally {
                 submitBtn.disabled = false;
                 submitBtn.textContent = '开始考刻';

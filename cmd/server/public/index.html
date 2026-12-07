@@ -4,10 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>铁版神数 - 预测系统 (多数据库版)</title>
-<script src="https://cdn.jsdelivr.net/npm/lunar-javascript/lunar.min.js"></script>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&display=swap');
-
 :root {
   --c-red: #8B0000;
   --c-gold: #D4A843;
@@ -21,7 +18,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  font-family: 'Noto Serif SC', 'SimSun', serif;
+  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
   background: var(--c-paper);
   color: var(--c-ink);
   min-height: 100vh;
@@ -210,6 +207,63 @@ body {
   accent-color: var(--c-red);
   cursor: pointer;
 }
+
+.form-note {
+  margin-top: 14px;
+  font-size: 0.85em;
+  color: #7a6a58;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
+.facts-panel {
+  margin-top: 18px;
+  border: 1px dashed var(--c-border);
+  border-radius: 8px;
+  background: rgba(212,168,67,0.05);
+}
+.facts-panel > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  font-weight: 700;
+  color: var(--c-red);
+  letter-spacing: 0.1em;
+  list-style: none;
+}
+.facts-panel > summary::-webkit-details-marker { display: none; }
+.facts-panel > summary::before { content: '＋ '; color: var(--c-gold); }
+.facts-panel[open] > summary::before { content: '－ '; }
+.facts-panel .facts-hint {
+  padding: 0 16px 8px;
+  font-size: 0.85em;
+  color: #7a6a58;
+  line-height: 1.7;
+}
+.facts-panel .form-grid { padding: 0 16px 16px; gap: 14px; }
+
+.status-badge {
+  display: inline-block;
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 10px;
+  vertical-align: middle;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.st-chain   { background: #e8f3e8; color: #1f6b2a; border-color: #9cc79f; }
+.st-pending { background: #fff1d6; color: #8a5a00; border-color: #e3bf72; }
+.st-school  { background: #ece8f3; color: #4b3a78; border-color: #b9aed6; }
+.st-indep   { background: #e6eef6; color: #1f4f7a; border-color: #a7c0da; }
+
+.chain-wrap { overflow-x: auto; }
+.chain-table { width: 100%; border-collapse: collapse; font-size: 0.92em; min-width: 640px; }
+.chain-table th, .chain-table td { padding: 8px 10px; border-bottom: 1px solid rgba(184,149,106,0.35); text-align: left; vertical-align: top; }
+.chain-table th { color: var(--c-red); font-weight: 700; background: rgba(212,168,67,0.12); white-space: nowrap; }
+.chain-yao { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--c-red); color: var(--c-gold-light); font-weight: 700; }
+.chain-note { margin-top: 12px; padding: 10px 14px; border-left: 4px solid var(--c-gold); background: rgba(212,168,67,0.08); font-size: 0.86em; line-height: 1.8; color: #5a4a3a; }
+.chain-ok   { color: #1f6b2a; font-weight: 700; }
+.chain-step { color: #8a5a00; font-weight: 700; }
 
 .btn-primary {
   display: block;
@@ -989,38 +1043,17 @@ body {
           <div class="gender-option" data-val="女" onclick="selectGender(this)">女</div>
         </div>
       </div>
-      <div class="form-group">
-        <label>出生国家</label>
-        <select id="birthCountry">
-          <option value="中国" selected>中国</option>
-          <option value="美国">美国</option>
-          <option value="日本">日本</option>
-          <option value="韩国">韩国</option>
-          <option value="新加坡">新加坡</option>
-          <option value="马来西亚">马来西亚</option>
-          <option value="泰国">泰国</option>
-          <option value="英国">英国</option>
-          <option value="法国">法国</option>
-          <option value="德国">德国</option>
-          <option value="加拿大">加拿大</option>
-          <option value="澳大利亚">澳大利亚</option>
-          <option value="俄罗斯">俄罗斯</option>
-          <option value="印度">印度</option>
-          <option value="巴西">巴西</option>
-          <option value="其他">其他</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>当地区域</label>
-        <input type="text" id="birthRegion" placeholder="如：北京、上海、东京...">
-      </div>
     </div>
-    <div class="form-extra-row">
-      <label class="checkbox-label">
-        <input type="checkbox" id="useSolarTime">
-        <span>启用太阳时校准（根据经度自动调整时辰）</span>
-      </label>
-    </div>
+    <div class="form-note">按钟表时间（北京时间）排盘；真太阳时校正暂未支持，因此不提供该选项。</div>
+    <details class="facts-panel" id="factsPanel">
+      <summary>已知六亲（选填，用于核对初刻）</summary>
+      <div class="facts-hint">填写后，系统会把年柱、日柱按六亲爻链算出的“初刻”与你填的生肖比对，给出需从初刻顺推几格。<br>坤集表每格相差 50，十二格一周必能对上，所以<strong>单个亲属对上不能证明考准</strong>；多个亲属都在同一格才有参考价值。</div>
+      <div class="form-grid">
+        <div class="form-group"><label>父亲生肖</label><select id="factFather"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
+        <div class="form-group"><label>母亲生肖</label><select id="factMother"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
+        <div class="form-group"><label id="factSpouseLabel">配偶生肖（男命填妻，女命填夫）</label><select id="factSpouse"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
+      </div>
+    </details>
     <button class="btn-primary" onclick="calculate()">起卦推算</button>
     <div class="db-status" id="dbStatus">正在连接数据库...</div>
   </div>
@@ -1314,8 +1347,8 @@ function updateAuthBar() {
   const roleName = isAdm ? (currentUser.role === 'super' ? '超级管理员' : '管理员') : '用户';
   let html = `
     <div class="user-info">
-      <span>${currentUser.real_name || currentUser.username}</span>
-      <span class="user-role">${roleName}</span>
+      <span>${esc(currentUser.real_name || currentUser.username)}</span>
+      <span class="user-role">${esc(roleName)}</span>
     </div>
     <button onclick="openChangePasswordModal()">修改密码</button>
     <button onclick="openUserRecordsPanel()">我的记录</button>
@@ -1398,13 +1431,13 @@ async function showArticleDetail(no) {
     const data = await res.json();
     detail.innerHTML = `
       <div class="tiaowen-detail show">
-        <strong style="color:var(--c-red);">条文 ${data.data.tiaowen_no}</strong> [${data.data.category}]<br>
-        ${data.data.content}<br>
-        <small style="color:#888;">标签: ${(data.data.tags || []).join(', ')}</small>
+        <strong style="color:var(--c-red);">条文 ${data.data.tiaowen_no}</strong> [${esc(data.data.category)}]<br>
+        ${esc(data.data.content)}<br>
+        <small style="color:#888;">标签: ${esc((data.data.tags || []).join(', '))}</small>
       </div>
     `;
   } catch (e) {
-    detail.innerHTML = `<div style="color:var(--c-red);">解密失败: ${e.message}</div>`;
+    detail.innerHTML = `<div style="color:var(--c-red);">解密失败: ${esc(e.message)}</div>`;
   }
 }
 
@@ -1413,6 +1446,65 @@ async function showArticleDetail(no) {
 function selectGender(el) {
   document.querySelectorAll('.gender-option').forEach(e => e.classList.remove('active'));
   el.classList.add('active');
+  const lab = document.getElementById('factSpouseLabel');
+  if (lab) lab.textContent = el.dataset.val === '女' ? '丈夫生肖' : '妻子生肖';
+}
+
+// HTML 转义：接口返回的文本一律先转义再拼进页面
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// 依据状态徽标：告诉读者这一块结果的可信边界
+const BADGE = {
+  chain:   '<span class="status-badge st-chain" title="按《起数规则》文档的步骤复算，部分步骤有书例测试">按规则复算</span>',
+  pending: '<span class="status-badge st-pending" title="实现与原书依据尚未对上命例，不作断语">待核</span>',
+  school:  '<span class="status-badge st-school" title="取自其他流派的算法，不等同大公开口径">派别算法</span>',
+  indep:   '<span class="status-badge st-indep" title="独立的一套规则，与铁板卦变数互不混用">独立体系</span>'
+};
+
+// 六亲考刻（初刻）推导卡：每一步都列出来，便于核对
+function renderLiuqinChuKe(list) {
+  if (!Array.isArray(list) || list.length === 0) return '';
+  const rows = list.map(it => {
+    const chosen = it.chosen ? `<span class="chain-yao">${esc(it.chosen.pos)}爻 ${esc(it.chosen.zhi)}</span>` : '—';
+    const cand = (it.candidates || []).length > 1 ? `（并列：${it.candidates.map(c => esc(c.pos) + '爻' + esc(c.zhi)).join('、')}）` : '';
+    let first = '—';
+    if (it.hit) first = `<strong>${esc(it.hit.number)}</strong><div style="font-size:0.85em;color:#5a4a3a;">${esc(it.text || '')}</div>`;
+    let check = '<span style="color:#999;">未填</span>';
+    if (it.steps != null) {
+      check = it.steps === 0 ? '<span class="chain-ok">与初刻同格（不代表考准）</span>' : `<span class="chain-step">顺推 ${esc(it.steps)} 格</span><div style="font-size:0.8em;color:#7a6a58;">（每格 +50）</div>`;
+    } else if (it.fact) {
+      check = `<span style="color:#7a6a58;">所填：${esc(it.fact)}</span><div style="font-size:0.8em;color:#7a6a58;">（本表推进量不规则，不计格数）</div>`;
+    }
+    const noteHTML = it.note ? `<div style="font-size:0.8em;color:var(--c-red);margin-top:4px;">${esc(it.note)}</div>` : '';
+    return `<tr>
+      <td><strong>${esc(it.item)}</strong></td>
+      <td>${esc(it.pillar)}</td>
+      <td>${esc(it.gua)}<div style="font-size:0.8em;color:#7a6a58;">${esc(it.palace)}宫</div></td>
+      <td>${esc(it.qin)}·近${esc(it.from)}</td>
+      <td>${chosen}${cand}${noteHTML}</td>
+      <td>${esc(it.table)}</td>
+      <td>${first}</td>
+      <td>${check}</td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="section-card">
+      <div class="section-header">六亲考刻 · 初刻 ${BADGE.pending}</div>
+      <div class="section-body">
+        <div class="chain-wrap">
+          <table class="chain-table">
+            <thead><tr><th>六亲</th><th>取用柱</th><th>单柱卦</th><th>取爻规则</th><th>所取爻</th><th>查表</th><th>初刻条文</th><th>与所填事实</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div class="chain-note">
+          <strong>如何读：</strong>年柱起卦考父母、日柱起卦考夫妻；排纳甲六亲后，取最接近世（父母）或应（妻财、官鬼）的六亲爻，以其地支查“甲流度”表，得到<strong>初刻</strong>条文。<br>
+          初刻只是起点：乾宫、坤宫表不中则顺推一格（条文号 +50），十二格一周必能对上，所以<strong>单个亲属对上并不证明考准</strong>；木宫、金宫表推进量不规则，只记录所填生肖。<strong>这条爻链目前只有一个书例对得上，与已知事实的初刻比对尚未吻合，故标“待核”，请勿据此断语。</strong>卦中没有对应六亲爻（伏神）或并列时，系统不查表、不替你选。
+        </div>
+      </div>
+    </div>`;
 }
 function getGender() {
   return document.querySelector('.gender-option.active').dataset.val;
@@ -1435,9 +1527,6 @@ async function calculate() {
   const hour = parseInt(document.getElementById('birthShiChen').value, 10);
   const minute = parseInt(document.getElementById('birthMinute').value || '0', 10);
   const gender = getGender();
-  const country = document.getElementById('birthCountry').value;
-  const region = document.getElementById('birthRegion').value.trim();
-  const useSolar = document.getElementById('useSolarTime').checked;
 
   if (!dateStr) { alert('请输入出生日期'); return; }
   if (!Number.isFinite(hour) || hour < 0 || hour > 23) { alert('请选择出生时辰'); return; }
@@ -1445,19 +1534,20 @@ async function calculate() {
 
   const [y,m,d] = dateStr.split('-').map(Number);
 
-  // 太阳时校准（前端提示，实际计算仍用输入时间）
-  let adjustedHour = hour;
-  if (useSolar) {
-    // 简化处理：根据经度估算时差（中国默认东八区）
-    // 实际应由后端根据经纬度精确计算
-    console.log('[CALC] 启用太阳时校准，国家和区域:', country, region);
-  }
+  // 已知六亲（选填）：只在填写时提交，空值不发送
+  const facts = {};
+  const fFather = document.getElementById('factFather').value;
+  const fMother = document.getElementById('factMother').value;
+  const fSpouse = document.getElementById('factSpouse').value;
+  if (fFather) facts.fatherZodiac = fFather;
+  if (fMother) facts.motherZodiac = fMother;
+  if (fSpouse) facts.spouseZodiac = fSpouse;
 
   try {
     const res = await fetch(`${API_BASE}/calculation/result`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ year: y, month: m, day: d, hour: adjustedHour, minute: minute || 0, gender })
+      body: JSON.stringify({ year: y, month: m, day: d, hour, minute: minute || 0, gender, ...facts })
     });
     const result = await res.json();
     if (!result.success) {
@@ -1506,7 +1596,8 @@ async function calculate() {
       kaoke_8ke: data.tiaowen.kaoke_8ke,
       zhangchunlai: data.tiaowen.zhangchunlai,
       school_flag: data.tiaowen.school_flag,
-      yaoHours: data.yaoHours
+      yaoHours: data.yaoHours,
+      liuqinChuKe: data.liuqinChuKe || []
     };
     const hj = calcData.huangJi || {};
     calcData.huangJi = {
@@ -1552,11 +1643,11 @@ function renderResult(data) {
       <div class="section-header">起四柱（排八字）</div>
       <div class="section-body">
         <div class="sizhu-info-bar">
-          公历：${y}年${m}月${d}日 ${String(hh).padStart(2,'0')}:${String(mm||0).padStart(2,'0')}
+          公历：${y}年${esc(m)}月${d}日 ${String(hh).padStart(2,'0')}:${String(mm||0).padStart(2,'0')}
           <span class="sep">|</span>
           农历：${lunar.getYearInGanZhi()}年 ${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}
           <span class="sep">|</span>
-          性别：${gender}
+          性别：${esc(gender)}
         </div>
         <div class="sizhu-grid">
           <div class="sizhu-item"><div class="label">年柱</div><div class="gan">${sizhu.nian.gan}</div><div class="zhi">${sizhu.nian.zhi}</div></div>
@@ -1608,13 +1699,13 @@ function renderResult(data) {
           <p style="margin-bottom:15px;">${guaInfo.danNormal ? '男命阳年/女命阴年：单数作上卦，双数作下卦' : '男命阴年/女命阳年：双数作上卦，单数作下卦'}</p>
           <div class="gua-container">
             <div class="gua-box">
-              <h4>先天卦 · ${guaInfo.name}</h4>
+              <h4>先天卦 · ${esc(guaInfo.name)}</h4>
               <div class="gua-display">${renderGuaLines(xianTianLines, yuanTang.yao, yaoHours)}</div>
               <div class="gua-info">上卦：${guaInfo.shang} &nbsp; 下卦：${guaInfo.xia}</div>
             </div>
             <div style="font-size:2em;color:var(--c-gold);display:flex;align-items:center;">→</div>
             <div class="gua-box">
-              <h4>后天卦 · ${houTianName}</h4>
+              <h4>后天卦 · ${esc(houTianName)}</h4>
               <div class="gua-display">${renderGuaLines(houTianLines, 0)}</div>
               <div class="gua-info">天旋地转，元堂变爻</div>
             </div>
@@ -1654,7 +1745,7 @@ function renderResult(data) {
       <div class="section-body">
         <table class="data-table">
           <tr><th>卦名</th><th>世爻</th><th>应爻</th><th>说明</th></tr>
-          <tr><td>${guaInfo.name}</td><td>第${shiYing[0]}爻</td><td>第${shiYing[1]}爻</td><td>世应相隔三位</td></tr>
+          <tr><td>${esc(guaInfo.name)}</td><td>第${shiYing[0]}爻</td><td>第${shiYing[1]}爻</td><td>世应相隔三位</td></tr>
         </table>
       </div>
     </div>` : '';
@@ -1679,7 +1770,7 @@ function renderResult(data) {
         <p style="margin-bottom:10px;">阳爻管九年，阴爻管六年，从元堂开始，六爻走完后行后天卦。</p>
         <table class="data-table">
           <tr><th>大运</th><th>年龄</th><th>值运爻</th><th>类型</th><th>年期</th><th>卦期</th></tr>
-          ${zhiYun.map((yun,i) => `<tr><td>第${i+1}运</td><td>${yun.start}-${yun.end}岁</td><td>第${yun.yao}爻</td><td>${yun.type}</td><td>${yun.years}年</td><td>${yun.period}</td></tr>`).join('')}
+          ${zhiYun.map((yun,i) => `<tr><td>第${i+1}运</td><td>${yun.start}-${yun.end}岁</td><td>第${yun.yao}爻</td><td>${esc(yun.type)}</td><td>${yun.years}年</td><td>${esc(yun.period)}</td></tr>`).join('')}
         </table>
       </div>
     </div>` : '';
@@ -1691,7 +1782,7 @@ function renderResult(data) {
       <div class="section-body">
         <table class="data-table">
           <tr><th></th><th>干支</th><th>计算</th><th>数值</th><th>取个位</th></tr>
-          ${(huangJiCalc || []).map(row => `<tr><td>${row.label}</td><td>${row.ganZhi}</td><td>${row.calc}</td><td>${row.value}</td><td>${row.valueH}</td></tr>`).join('')}
+          ${(huangJiCalc || []).map(row => `<tr><td>${esc(row.label)}</td><td>${esc(row.ganZhi)}</td><td>${esc(row.calc)}</td><td>${esc(row.value)}</td><td>${esc(row.valueH)}</td></tr>`).join('')}
         </table>
         <div style="text-align:center;margin-top:15px;font-size:1.3em;font-weight:700;color:var(--c-red);">体用互合成数：${huangJi.heShu}</div>
       </div>
@@ -1705,25 +1796,25 @@ function renderResult(data) {
   if (mingPanList.length > 0) {
     let items = '';
     for (const art of mingPanList) {
-      const ageLabel = art.age_info ? `<span style="color:#888;font-size:0.85em;">(${art.age_info})</span>` : '';
+      const ageLabel = art.age_info ? `<span style="color:#888;font-size:0.85em;">(${esc(art.age_info)})</span>` : '';
       const fortuneColor = art.fortune_level?.includes('吉') ? 'green' : (art.fortune_level?.includes('凶') ? 'var(--c-red)' : '#666');
       items += `
         <div class="tiaowen-item" onclick="showArticleDetail(${art.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;transition:all 0.3s;" onmouseover="this.style.background='#f5f0e8'" onmouseout="this.style.background=''">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <strong style="color:var(--c-red);">条文 ${art.tiaowen_no}</strong>
-            <span style="color:var(--c-gold);font-size:0.85em;">${art.category}</span>
+            <span style="color:var(--c-gold);font-size:0.85em;">${esc(art.category)}</span>
           </div>
-          <div style="font-size:0.95em;margin-bottom:4px;">${art.original_text} ${ageLabel}</div>
-          <div style="font-size:0.85em;color:#666;">${art.baihua?.substring(0, 60) || ''}${art.baihua?.length > 60 ? '...' : ''}</div>
+          <div style="font-size:0.95em;margin-bottom:4px;">${esc(art.original_text)} ${ageLabel}</div>
+          <div style="font-size:0.85em;color:#666;">${esc(art.baihua?.substring(0, 60) || '')}${art.baihua?.length > 60 ? '...' : ''}</div>
           <div style="margin-top:6px;font-size:0.8em;">
-            <span style="color:${fortuneColor};">${art.fortune_level || ''}</span>
-            ${art.aspects ? `<span style="color:#888;margin-left:8px;">${art.aspects}</span>` : ''}
+            <span style="color:${fortuneColor};">${esc(art.fortune_level || '')}</span>
+            ${art.aspects ? `<span style="color:#888;margin-left:8px;">${esc(art.aspects)}</span>` : ''}
           </div>
         </div>`;
     }
     mingPanHTML = `
       <div class="section-card">
-        <div class="section-header">命盘条文 <small style="font-size:0.7em;color:var(--c-gold);">${mingPan.system || '坤集'}</small></div>
+        <div class="section-header">命盘条文 ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">${esc(mingPan.system || '坤集')}</small></div>
         <div class="section-body">
           <div style="margin-bottom:10px;font-size:0.85em;color:#888;">
             六亲条文来自坤集。填了生肖才是直查。锁刻只认初刻、一步加减 10、30、50，或对宫。直查有号，不表示出生刻已定。妻、子女没填就不列入。
@@ -1735,7 +1826,7 @@ function renderResult(data) {
   } else {
     mingPanHTML = `
       <div class="section-card">
-        <div class="section-header">命盘条文 <small style="font-size:0.7em;color:var(--c-gold);">铁板神数 · 坤集</small></div>
+        <div class="section-header">命盘条文 ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">铁板神数 · 坤集</small></div>
         <div class="section-body" style="text-align:center;color:#888;">
           <p>根据卦象推算命盘条文中...</p>
         </div>
@@ -1747,10 +1838,10 @@ function renderResult(data) {
   const zy = liuNian.zhiYun || zhiYun || [];
   let liuNianHTML = `
       <div class="section-card">
-        <div class="section-header">铁板流年 <small style="font-size:0.7em;color:var(--c-gold);">${liuNian.system || '大公开·值运'}</small></div>
+        <div class="section-header">铁板流年 <small style="font-size:0.7em;color:var(--c-gold);">${esc(liuNian.system || '大公开·值运')}</small></div>
         <div class="section-body">
-          <div style="margin-bottom:10px;font-size:0.85em;color:#888;">${liuNian.note || '岁流度无对号全表，不出假条文。'}</div>
-          ${ (liuNian.tiaowen_list||[]).map(art => `<div class="tiaowen-item" onclick="showArticleDetail(${art.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;"><strong style="color:var(--c-red);">条文 ${art.tiaowen_no}</strong> <span style="color:var(--c-gold);font-size:0.85em;">${art.hj_role||''}</span><div>${art.original_text||''}</div></div>`).join('') }
+          <div style="margin-bottom:10px;font-size:0.85em;color:#888;">${esc(liuNian.note || '岁流度无对号全表，不出假条文。')}</div>
+          ${ (liuNian.tiaowen_list||[]).map(art => `<div class="tiaowen-item" onclick="showArticleDetail(${art.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;"><strong style="color:var(--c-red);">条文 ${art.tiaowen_no}</strong> <span style="color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role||'')}</span><div>${esc(art.original_text||'')}</div></div>`).join('') }
         </div>
       </div>`;
 
@@ -1758,12 +1849,12 @@ function renderResult(data) {
   const y14 = ln14.years || [];
   let ln14HTML = `
       <div class="section-card">
-        <div class="section-header">十四表流年 <small style="font-size:0.7em;color:var(--c-gold);">${ln14.system || '独立·不混坤集'}</small></div>
+        <div class="section-header">十四表流年 ${BADGE.school} <small style="font-size:0.7em;color:var(--c-gold);">${esc(ln14.system || '独立·不混坤集')}</small></div>
         <div class="section-body">
-          <div style="margin-bottom:8px;font-size:0.85em;color:#888;">${ln14.note || ''}${ln14.error ? ' ' + ln14.error : ''}</div>
-          <div style="font-size:0.85em;margin-bottom:8px;">先天命数 ${ln14.cong_num || ''}　考刻 ${ln14.moment_cn || ''}　本命数 ${ln14.main_num || ''}　后天命数 ${ln14.pn_num || ''}　农历 ${ln14.lunar_month || ''}月${ln14.lunar_day || ''}日</div>
-          ${ln14.current && ln14.current.tiaowen_no ? `<div class="tiaowen-item" onclick="showArticleDetail(${ln14.current.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;"><strong style="color:var(--c-red);">${ln14.current.age}岁 ${ln14.current.gz} 条文 ${ln14.current.tiaowen_no}</strong><div>${ln14.current.original_text||''}</div></div>` : ''}
-          ${y14.length ? `<div style="max-height:320px;overflow:auto;font-size:0.8em;"><table class="data-table"><tr><th>岁</th><th>干支</th><th>字母</th><th>原号</th><th>校正号</th><th>断语</th></tr>${y14.map(r => `<tr><td>${r.age}</td><td>${r.gz||''}</td><td>${r.letter||''}</td><td>${r.n0||''}</td><td>${r.n1||''}</td><td>${(r.original_text||'').slice(0,28)}</td></tr>`).join('')}</table></div>` : ''}
+          <div style="margin-bottom:8px;font-size:0.85em;color:#888;">${esc(ln14.note || '')}${esc(ln14.error ? ' ' + ln14.error : '')}</div>
+          <div style="font-size:0.85em;margin-bottom:8px;">先天命数 ${esc(ln14.cong_num || '')}　考刻 ${esc(ln14.moment_cn || '')}　本命数 ${esc(ln14.main_num || '')}　后天命数 ${esc(ln14.pn_num || '')}　农历 ${esc(ln14.lunar_month || '')}月${esc(ln14.lunar_day || '')}日</div>
+          ${ln14.current && ln14.current.tiaowen_no ? `<div class="tiaowen-item" onclick="showArticleDetail(${ln14.current.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;"><strong style="color:var(--c-red);">${ln14.current.age}岁 ${esc(ln14.current.gz)} 条文 ${ln14.current.tiaowen_no}</strong><div>${esc(ln14.current.original_text||'')}</div></div>` : ''}
+          ${y14.length ? `<div style="max-height:320px;overflow:auto;font-size:0.8em;"><table class="data-table"><tr><th>岁</th><th>干支</th><th>字母</th><th>原号</th><th>校正号</th><th>断语</th></tr>${y14.map(r => `<tr><td>${r.age}</td><td>${esc(r.gz||'')}</td><td>${esc(r.letter||'')}</td><td>${r.n0||''}</td><td>${r.n1||''}</td><td>${esc((r.original_text||'').slice(0,28))}</td></tr>`).join('')}</table></div>` : ''}
         </div>
       </div>`;
 
@@ -1775,12 +1866,12 @@ function renderResult(data) {
     for (const art of hjList) {
       const flag = art.kuwen_match === false ? '<span style="color:var(--c-red);">库文与考亲用途不符</span>' : (art.kuwen_match === true ? '用途可对' : '');
       items += `<div class="tiaowen-item" onclick="showArticleDetail(${art.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;">
-        <strong style="color:var(--c-red);">条文 ${art.tiaowen_no}</strong> <span style="color:var(--c-gold);font-size:0.85em;">${art.hj_role || ''}</span>
-        <div>${art.original_text || ''}</div>
+        <strong style="color:var(--c-red);">条文 ${art.tiaowen_no}</strong> <span style="color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role || '')}</span>
+        <div>${esc(art.original_text || '')}</div>
         <div style="font-size:0.8em;color:#888;">${flag}</div>
       </div>`;
     }
-    hjTwHTML = `<div class="section-card"><div class="section-header">皇极条文 <small style="font-size:0.7em;color:var(--c-gold);">独立·不与铁板对号</small></div><div class="section-body">${items}</div></div>`;
+    hjTwHTML = `<div class="section-card"><div class="section-header">皇极条文 ${BADGE.indep} <small style="font-size:0.7em;color:var(--c-gold);">独立·不与铁板对号</small></div><div class="section-body">${items}</div></div>`;
   }
 
   const tiaowenHTML = (function() {
@@ -1795,15 +1886,15 @@ function renderResult(data) {
       const dau = chu.daughter && (chu.daughter.text || chu.daughter.number) || '';
       let checks = '';
       if (q.checks && q.checks.checks) {
-        checks = q.checks.checks.map(c => `<div>${c.item} ${c.number || ''} ${c.text || ''} ${c.matched ? '✓' : ''}</div>`).join('');
+        checks = q.checks.checks.map(c => `<div>${esc(c.item)} ${esc(c.number || '')} ${esc(c.text || '')} ${c.matched ? '✓' : ''}</div>`).join('');
       }
       qinqiHTML = `
       <div class="section-card">
-        <div class="section-header">铁板六亲 <small style="font-size:0.7em;color:var(--c-gold);">坤集 · 与皇极分家</small></div>
+        <div class="section-header">铁板六亲（年支直查） ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">坤集 · 与皇极分家</small></div>
         <div class="section-body" style="font-size:0.95em;">
-          <div>年支 ${chu.nianZhi || ''} 初刻父 ${f} ／ 母 ${m}</div>
-          <div>日支 ${chu.riZhi || ''} 夫妻 ${sp}</div>
-          <div>时支 ${chu.shiZhi || ''} 子 ${son} ／ 女 ${dau}</div>
+          <div>年支 ${esc(chu.nianZhi || '')} 初刻父 ${esc(f)} ／ 母 ${esc(m)}</div>
+          <div>日支 ${esc(chu.riZhi || '')} 夫妻 ${esc(sp)}</div>
+          <div>时支 ${esc(chu.shiZhi || '')} 子 ${esc(son)} ／ 女 ${esc(dau)}</div>
           ${checks}
         </div>
       </div>`;
@@ -1811,28 +1902,28 @@ function renderResult(data) {
     const k8 = data.kaoke_8ke || {};
     const k8lock = (k8.locked_ke || []).map(k => k.ke + '刻 ' + k.par + ' 手足' + k.bro + ' 号' + k.n).join('；');
     const k8q = (k8.questions || []).map(q => q.text).join(' / ');
-    const kaokeHTML = `<div class="section-card"><div class="section-header">八刻考刻 <small style="font-size:0.7em;color:var(--c-gold);">${k8.system || '独立·不改坤集'}</small></div><div class="section-body" style="font-size:0.9em;"><div>${k8.note || ''}</div><div>基数 ${k8.base || ''}　时支 ${k8.hour_zhi || ''}　${k8.summary || ''}</div><div>${k8lock || (k8q ? '待问：' + k8q : '无事实不锁刻')}</div></div></div>`;
+    const kaokeHTML = `<div class="section-card"><div class="section-header">八刻考刻 ${BADGE.school} <small style="font-size:0.7em;color:var(--c-gold);">${esc(k8.system || '独立·不改坤集')}</small></div><div class="section-body" style="font-size:0.9em;"><div>${esc(k8.note || '')}</div><div>基数 ${esc(k8.base || '')}　时支 ${esc(k8.hour_zhi || '')}　${esc(k8.summary || '')}</div><div>${esc(k8lock || (k8q ? '待问：' + k8q : '无事实不锁刻'))}</div></div></div>`;
     const zc = data.zhangchunlai || {};
     const zcTx = zc.taixuan || {};
     const zcHl = zc.heluo || {};
     const zcRz = zc.rizhu || {};
-    const zhangHTML = `<div class="section-card"><div class="section-header">张椿来起数 <small style="font-size:0.7em;color:var(--c-gold);">${zc.system || '独立'}</small></div><div class="section-body" style="font-size:0.9em;"><div>${zc.note || ''}</div><div>太玄先天 ${zcTx.xian_gua || ''} ${zcTx.xian_no || ''}　后天 ${zcTx.hou_gua || ''} ${zcTx.hou_no || ''}</div><div>河洛天数 ${zcHl.tian || ''}→${zcHl.tianYu || ''}　地数 ${zcHl.di || ''}→${zcHl.diYu || ''}　号 ${zcHl.xian_no || ''}</div><div>日柱 ${zcRz.gua || ''} ${zcRz.no || ''}</div>${(zc.tiaowen_list||[]).slice(0,6).map(a => `<div class="tiaowen-item" onclick="showArticleDetail(${a.tiaowen_no})" style="margin:6px 0;padding:8px;border:1px solid var(--c-border);cursor:pointer;"><strong>${a.tiaowen_no}</strong> ${(a.original_text||'').slice(0,40)}</div>`).join('')}</div></div>`;
+    const zhangHTML = `<div class="section-card"><div class="section-header">张椿来起数 ${BADGE.school} <small style="font-size:0.7em;color:var(--c-gold);">${esc(zc.system || '独立')}</small></div><div class="section-body" style="font-size:0.9em;"><div>${esc(zc.note || '')}</div><div>太玄先天 ${esc(zcTx.xian_gua || '')} ${esc(zcTx.xian_no || '')}　后天 ${esc(zcTx.hou_gua || '')} ${esc(zcTx.hou_no || '')}</div><div>河洛天数 ${esc(zcHl.tian || '')}→${esc(zcHl.tianYu || '')}　地数 ${esc(zcHl.di || '')}→${esc(zcHl.diYu || '')}　号 ${esc(zcHl.xian_no || '')}</div><div>日柱 ${esc(zcRz.gua || '')} ${esc(zcRz.no || '')}</div>${(zc.tiaowen_list||[]).slice(0,6).map(a => `<div class="tiaowen-item" onclick="showArticleDetail(${a.tiaowen_no})" style="margin:6px 0;padding:8px;border:1px solid var(--c-border);cursor:pointer;"><strong>${a.tiaowen_no}</strong> ${esc((a.original_text||'').slice(0,40))}</div>`).join('')}</div></div>`;
     const sf = data.school_flag || {};
-    const schoolHTML = (sf.flags && sf.flags.length) ? `<div class="section-card"><div class="section-header">派系/历法标注</div><div class="section-body">${sf.flags.map(f => `<div>${f.kind} ${f.case} ${f.note||''}</div>`).join('')}</div></div>` : '';
+    const schoolHTML = (sf.flags && sf.flags.length) ? `<div class="section-card"><div class="section-header">派系/历法标注</div><div class="section-body">${sf.flags.map(f => `<div>${esc(f.kind)} ${esc(f.case)} ${esc(f.note||'')}</div>`).join('')}</div></div>` : '';
     const bm = ln14.benming_14_10 || {};
-    const warn = ln14.query_warning ? `<div style="color:var(--c-red);">${ln14.query_warning}</div>` : '';
-    ln14HTML = ln14HTML.replace('</div>\n      </div>', warn + (bm.main_num ? `<div>本命14-10：本命数 ${bm.main_num}　辟卦 ${bm.hex_name||''}　${bm.note||''}</div>` : '') + (ln14.conflict_count ? `<div>与六亲事实冲突 ${ln14.conflict_count} 条（只打标）</div>` : '') + '</div>\n      </div>');
+    const warn = ln14.query_warning ? `<div style="color:var(--c-red);">${esc(ln14.query_warning)}</div>` : '';
+    ln14HTML = ln14HTML.replace('</div>\n      </div>', () => warn + (bm.main_num ? `<div>本命14-10：本命数 ${esc(bm.main_num)}　辟卦 ${esc(bm.hex_name||'')}　${esc(bm.note||'')}</div>` : '') + (ln14.conflict_count ? `<div>与六亲事实冲突 ${esc(ln14.conflict_count)} 条（只打标）</div>` : '') + '</div>\n      </div>');
     const yuan = data.yuan_flow || { tiaowen_list: [] };
     const yuanList = yuan.tiaowen_list || [];
     const yuanHTML = `
       <div class="section-card">
-        <div class="section-header">原流程 <small style="font-size:0.7em;color:var(--c-gold);">${yuan.system || '八卦加则·待补全'}</small></div>
+        <div class="section-header">原流程 ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">${esc(yuan.system || '八卦加则·待补全')}</small></div>
         <div class="section-body">
           <div style="margin-bottom:8px;font-size:0.85em;color:#888;">八卦加则、先天基本数、后天基本数已算出。这些号还没对上命例，不作断语，也不进入大运和十四表。</div>
-          ${yuanList.map(art => `<div class="tiaowen-item" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;"><strong>条文 ${art.tiaowen_no}</strong>${art.hj_role ? `<span style="margin-left:8px;color:var(--c-gold);font-size:0.85em;">${art.hj_role}</span>` : ''}<div>${art.original_text || ''}</div></div>`).join('') || '<div style="color:#888;">暂无加则号</div>'}
+          ${yuanList.map(art => `<div class="tiaowen-item" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;"><strong>条文 ${art.tiaowen_no}</strong>${art.hj_role ? `<span style="margin-left:8px;color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role)}</span>` : ''}<div>${esc(art.original_text || '')}</div></div>`).join('') || '<div style="color:#888;">暂无加则号</div>'}
         </div>
       </div>`;
-    return qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
+    return renderLiuqinChuKe(data.liuqinChuKe) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
   })();
 
   // 用户端结果展示：严格屏蔽复杂推导演算法式，仅展示排盘结果、命盘条文与逐年流年断语
@@ -1851,11 +1942,11 @@ function renderGuaLines(lines, dongYao, customHours) {
       // 乾坤卦：时辰从爻的右边开始分，回头再从左边
       const rightLabel = hourLabel[0];
       const leftLabel = hourLabel[1];
-      html += `<div class="gua-line-wrap"><span class="gua-hour-label">${leftLabel}</span><div class="gua-line ${type} ${isDong ? 'dong' : ''}"></div><span class="gua-hour-label-right">${rightLabel}</span></div>`;
+      html += `<div class="gua-line-wrap"><span class="gua-hour-label">${leftLabel}</span><div class="gua-line ${esc(type)} ${isDong ? 'dong' : ''}"></div><span class="gua-hour-label-right">${rightLabel}</span></div>`;
     } else if (hourLabel) {
-      html += `<div class="gua-line-wrap"><span class="gua-hour-label">${hourLabel}</span><div class="gua-line ${type} ${isDong ? 'dong' : ''}"></div></div>`;
+      html += `<div class="gua-line-wrap"><span class="gua-hour-label">${hourLabel}</span><div class="gua-line ${esc(type)} ${isDong ? 'dong' : ''}"></div></div>`;
     } else {
-      html += `<div class="gua-line ${type} ${isDong ? 'dong' : ''}"></div>`;
+      html += `<div class="gua-line ${esc(type)} ${isDong ? 'dong' : ''}"></div>`;
     }
     if (isDong) html += `<div class="gua-label">第${yaoNum}爻（动）</div>`;
   }
@@ -1878,13 +1969,13 @@ async function loadUserRecords() {
   try {
     const res = await apiFetch(`${API_BASE}/user/records`);
     const data = await res.json();
-    if (!data.success) { tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--c-red);"</tr>${data.error}</td></tr>`; return; }
+    if (!data.success) { tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--c-red);">${esc(data.error)}</td></tr>`; return; }
     if (data.data.length === 0) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#888;">暂无记录</td></tr>'; return; }
     tbody.innerHTML = data.data.map(r => `
       <tr>
-        <td>${r.id}</td><td>${r.birth_date} ${r.birth_time}</td><td>${r.gender}</td>
-        <td>${r.gua_name || '-'}</td><td>${r.yuan_tang || '-'}</td><td>${r.huang_ji || '-'}</td>
-        <td>${r.created_at}</td>
+        <td>${r.id}</td><td>${esc(r.birth_date)} ${esc(r.birth_time)}</td><td>${esc(r.gender)}</td>
+        <td>${esc(r.gua_name || '-')}</td><td>${esc(r.yuan_tang || '-')}</td><td>${esc(r.huang_ji || '-')}</td>
+        <td>${esc(r.created_at)}</td>
       </tr>
     `).join('');
   } catch (e) {
