@@ -56,3 +56,23 @@ func TestBook19JiazeExamples(t *testing.T) {
 		}
 	}
 }
+
+// 第十法例（年丁酉 月甲辰 日庚戌 时丁丑）与第十一法例（日主己酉）的纳甲干支化数号：
+// 上卦干支数和×100 + 下卦干支数和（10 不用），即 VideoPillarRows 的 SumNo。书页 17–19。
+func TestBook19NajiaSumExamples(t *testing.T) {
+	p := func(g, z string) engine.Pillar { return engine.Pillar{Gan: g, Zhi: z} }
+	rows := engine.VideoPillarRows(engine.SiZhu{Nian: p("丁", "酉"), Yue: p("甲", "辰"), Ri: p("庚", "戌"), Shi: p("丁", "丑")})
+	want := []int{2648, 3926, 4539, 2642}
+	if len(rows) != 4 {
+		t.Fatalf("应得 4 柱，实际 %d", len(rows))
+	}
+	for i, w := range want {
+		if rows[i].SumNo != w {
+			t.Errorf("%s柱 %s：干支化数号 %d，书为 %d", rows[i].Position, rows[i].Pillar, rows[i].SumNo, w)
+		}
+	}
+	r11 := engine.VideoPillarRows(engine.SiZhu{Nian: p("己", "酉"), Yue: p("己", "酉"), Ri: p("己", "酉"), Shi: p("己", "酉")})
+	if len(r11) != 4 || r11[2].SumNo != 4548 {
+		t.Errorf("第十一法 己酉 应为 4548，实际 %+v", r11)
+	}
+}

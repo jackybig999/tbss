@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"tbgo/internal/api"
 	"testing"
@@ -67,8 +68,8 @@ func TestEventAgeLookup(t *testing.T) {
 	if _, err = engine.EventAgeLookup("nope", 10); err == nil {
 		t.Error("未知事件应报错")
 	}
-	if n := len(engine.EventBlocks()); n != 9 {
-		t.Errorf("已验证事件块应为 9 个，实际 %d", n)
+	if n := len(engine.EventBlocks()); n != 10 {
+		t.Errorf("已验证事件块应为 10 个，实际 %d", n)
 	}
 }
 
@@ -84,7 +85,7 @@ func TestEventAgeEndpoints(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &m)
 		return w.Code, m
 	}
-	if code, m := get("/api/event-age/blocks"); code != 200 || len(m["data"].([]any)) != 9 {
+	if code, m := get("/api/event-age/blocks"); code != 200 || len(m["data"].([]any)) != 10 {
 		t.Errorf("blocks code=%d body=%v", code, m)
 	}
 	code, m := get("/api/event-age/lookup?key=parents-die&age=4")
@@ -98,5 +99,60 @@ func TestEventAgeEndpoints(t *testing.T) {
 		if code, _ := get(u); code != 400 {
 			t.Errorf("%s 应返回 400，实际 %d", u, code)
 		}
+	}
+}
+
+// 父/母块的 1–9 岁没有岁标签，库文用中文数字（“二岁父亡”“一周刑母”）。
+// 十九法秘解第五、六章的表与这些号同位；凡库文写明岁数的，必须等于块公式给的岁数。
+func TestEventAgeEarlyYearsByText(t *testing.T) {
+	initTestEnv(t)
+	cn := map[rune]int{'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+	re := regexp.MustCompile(`([一二三四五六七八九])(?:周|岁)`)
+	for _, key := range []string{"father-die", "mother-die"} {
+		stated := 0
+		for age := 1; age <= 9; age++ {
+			r, err := engine.EventAgeLookup(key, age)
+			if err != nil {
+				t.Fatalf("%s %d 岁应在区间内：%v", key, age, err)
+			}
+			if r.Article == nil {
+				t.Fatalf("%s %d 岁（%d）库里无条文", key, age, r.Number)
+			}
+			m := re.FindStringSubmatch(r.Article.OriginalText)
+			if m == nil {
+				continue // 如“岁未满旬”，不写具体岁数
+			}
+			stated++
+			if got := cn[[]rune(m[1])[0]]; got != age {
+				t.Errorf("%s %d 岁 → %d，库文 %q 写的是 %d 岁", key, age, r.Number, r.Article.OriginalText, got)
+			}
+		}
+		if stated < 6 {
+			t.Errorf("%s 1–9 岁中写明岁数的只有 %d 条，应不少于 6", key, stated)
+		}
+	}
+	// 书例：12070 是母块 1 岁（书表印作 1207），12001 是父块 1 岁。
+	if r, _ := engine.EventAgeLookup("mother-die", 1); r == nil || r.Number != 12070 {
+		t.Errorf("母块 1 岁应为 12070，实际 %+v", r)
+	}
+	if r, _ := engine.EventAgeLookup("father-die", 1); r == nil || r.Number != 12001 {
+		t.Errorf("父块 1 岁应为 12001，实际 %+v", r)
+	}
+}
+
+// 书第十二章“木屯卦（丧原配妻之岁）”：12721 起每岁 +10，19–46 岁。
+func TestEventAgeWifeDieBlock(t *testing.T) {
+	initTestEnv(t)
+	for age, want := range map[int]int{19: 12721, 20: 12731, 46: 12991} {
+		r, err := engine.EventAgeLookup("wife-die", age)
+		if err != nil || r.Number != want {
+			t.Errorf("wife-die %d 岁 = %+v err=%v，应为 %d", age, r, err, want)
+		}
+	}
+	if _, err := engine.EventAgeLookup("wife-die", 18); err == nil {
+		t.Error("18 岁在书表之前，应报错")
+	}
+	if _, err := engine.EventAgeLookup("wife-die", 47); err == nil {
+		t.Error("47 岁在书表之后，应报错")
 	}
 }
