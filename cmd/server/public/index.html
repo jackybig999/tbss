@@ -1065,6 +1065,25 @@ body {
       <button class="btn-primary" type="button" onclick="lookupEventAge()">查条文</button>
       <div id="eventResult" class="facts-hint"></div>
     </details>
+    <details class="facts-panel" id="secret18Panel">
+      <summary>加减秘数考刻（十九法第十八法，需自行用事实挑选）</summary>
+      <div class="facts-hint">书中做法：由年柱、月柱推出四位基数，再依次加减一组“秘数”，每个秘数乘一个倍数得条文号；<strong>倍数书里没有公式，要看条文与实情是否相符再决定</strong>，所以这里只列出各倍数对应的条文，由你对照事实采用。书中两个算例的号已与库对拍（17/18 与书注相符），但这条链对任意命造能否应验，没有可独立核对的事实，<strong>结果一律“未验证”</strong>。女命书中未给千位规则，不推算。</div>
+      <div class="form-grid">
+        <div class="form-group"><label>年柱（如 丙申）</label><input type="text" id="s18Year" maxlength="2" placeholder="丙申"></div>
+        <div class="form-group"><label>月柱（如 庚寅）</label><input type="text" id="s18Month" maxlength="2" placeholder="庚寅"></div>
+        <div class="form-group"><label>性别</label><select id="s18Gender"><option value="male">男</option><option value="female">女</option></select></div>
+        <div class="form-group"><label>秘数套</label><select id="s18Set"><option value="1">第一套</option><option value="2">第二套</option></select></div>
+      </div>
+      <button class="btn-primary" type="button" onclick="s18Base()">由年月柱推基数</button>
+      <div id="s18BaseOut" class="facts-hint"></div>
+      <div class="form-grid">
+        <div class="form-group"><label>当前条文号（可手填基数）</label><input type="number" id="s18Cur" min="1001" max="13000" placeholder="如 3788"></div>
+        <div class="form-group"><label>用第几个秘数（从 1 起）</label><input type="number" id="s18Idx" min="1" max="11" value="1"></div>
+      </div>
+      <button class="btn-primary" type="button" onclick="s18List()">列出倍数候选</button>
+      <div id="s18Hist" class="facts-hint"></div>
+      <div id="s18Out" class="facts-hint"></div>
+    </details>
     <button class="btn-primary" onclick="calculate()">起卦推算</button>
     <div class="db-status" id="dbStatus">正在连接数据库...</div>
   </div>
@@ -1607,6 +1626,56 @@ async function lookupEventAge() {
   }
 }
 loadEventBlocks();
+
+// ===== 第十八法 加减秘数考刻 =====
+const s18State = { hist: [] };
+function s18Err(msg) { return `<span style="color:var(--c-red);">${esc(msg)}</span>`; }
+async function s18Base() {
+  const out = document.getElementById('s18BaseOut');
+  const q = new URLSearchParams({
+    year: document.getElementById('s18Year').value.trim(),
+    month: document.getElementById('s18Month').value.trim(),
+    gender: document.getElementById('s18Gender').value,
+  });
+  try {
+    const res = await fetch(`${API_BASE}/secret18/base?${q}`);
+    const j = await res.json();
+    if (!j || !j.success) { out.innerHTML = s18Err((j && j.error) || '推算失败'); return; }
+    const d = j.data;
+    document.getElementById('s18Cur').value = d.base;
+    s18State.hist = [];
+    document.getElementById('s18Hist').textContent = '';
+    out.innerHTML = `基数 <strong>${esc(d.base)}</strong>：年数 ${esc(d.year_sum)} 得${esc(d.lower)}（下卦），月数 ${esc(d.month_sum)} 得${esc(d.upper)}（上卦），互卦 ${esc(d.upper_hu)}/${esc(d.lower_hu)}，千位 ${esc(d.thousands)}。<br><span style="color:#888;">${esc(j.verdict)}</span>`;
+  } catch (e) { out.textContent = '推算失败'; }
+}
+async function s18List() {
+  const out = document.getElementById('s18Out');
+  const from = parseInt(document.getElementById('s18Cur').value, 10);
+  const idx = parseInt(document.getElementById('s18Idx').value, 10);
+  if (!Number.isFinite(from) || !Number.isFinite(idx) || idx < 1) { out.textContent = '请填写当前条文号与秘数序号'; return; }
+  const q = new URLSearchParams({ from, set: document.getElementById('s18Set').value, idx: idx - 1, maxK: 40 });
+  try {
+    const res = await fetch(`${API_BASE}/secret18/candidates?${q}`);
+    const j = await res.json();
+    if (!j || !j.success) { out.innerHTML = s18Err((j && j.error) || '查询失败'); return; }
+    const d = j.data;
+    const rows = (d.candidates || []).map(c => {
+      const a = c.article || {};
+      const age = a.age_info ? `<span style="color:var(--c-gold);">${esc(a.age_info)}</span> ` : '';
+      return `<div style="padding:6px 0;border-bottom:1px solid var(--c-border);">
+        <button type="button" class="btn-primary" style="padding:2px 8px;" onclick="s18Adopt(${Number(c.no) || 0}, ${Number(c.k) || 0}, ${Number(d.stride) || 0}, ${Number(d.idx) || 0})">采用</button>
+        ×${esc(c.k)} → <strong>${esc(c.no)}</strong> ${age}${esc(a.original_text || '库内无此条')}</div>`;
+    }).join('');
+    out.innerHTML = `<div>从 ${esc(d.from)} 起，秘数 ${esc(d.stride > 0 ? '+' + d.stride : d.stride)}（第 ${esc(d.idx + 1)} 个）。对照实情，选相符的一条“采用”。<br><span style="color:#888;">${esc(j.verdict)}</span></div>${rows}`;
+  } catch (e) { out.textContent = '查询失败'; }
+}
+function s18Adopt(no, k, stride, idx) {
+  s18State.hist.push(`${stride > 0 ? '+' : ''}${stride}×${k} → ${no}`);
+  document.getElementById('s18Cur').value = no;
+  document.getElementById('s18Idx').value = idx + 2;
+  document.getElementById('s18Hist').innerHTML = '已采用：' + s18State.hist.map(esc).join('；') + '。已自动填入新的当前号与下一个秘数序号，可改。';
+  document.getElementById('s18Out').textContent = '';
+}
 
 // 值年卦分支（倪海夏路数）：规则库未建立时只如实说明，不输出任何卦或断语
 function renderZhiNianBranch(st) {

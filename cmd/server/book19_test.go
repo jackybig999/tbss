@@ -35,3 +35,24 @@ func TestBook19FirstLawExample(t *testing.T) {
 		t.Errorf("后天加则 = %d，书例为 8389", n)
 	}
 }
+
+// 十九法秘解 p015–p017（第六至九法）的八卦加则书例：号 = 上卦后天数×1000 + 六爻配数和 − 下卦后天数。
+func TestBook19JiazeExamples(t *testing.T) {
+	cases := []struct {
+		name         string
+		upper, lower string
+		want         int
+	}{
+		{"年卦 兑上乾下 7480-6", "兑", "乾", 7474},
+		{"月卦 乾上兑下 6480-7", "乾", "兑", 6473},
+		{"日卦 震上巽下 3360-4", "震", "巽", 3356},
+		{"时卦 兑上坤下 7390-2", "兑", "坤", 7388},
+		{"第九法 天雷无妄 6390-3", "乾", "震", 6387},
+	}
+	for _, c := range cases {
+		got, ok := engine.VideoJiaze(c.upper, c.lower)
+		if !ok || got != c.want {
+			t.Errorf("%s：得 %d(%v)，书为 %d", c.name, got, ok, c.want)
+		}
+	}
+}

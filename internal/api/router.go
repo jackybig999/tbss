@@ -81,6 +81,13 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 			ev.GET("/lookup", HandleEventAgeLookup)
 		}
 
+		// 十九法第十八法：加减秘数考刻（基数推导 + 倍数候选枚举）
+		s18 := api.Group("/secret18")
+		{
+			s18.GET("/base", HandleSecret18Base)
+			s18.GET("/candidates", HandleSecret18Candidates)
+		}
+
 		// 条文与规则查询
 		api.GET("/tiaowen/:no", HandleGetTiaowen)
 		api.GET("/tiarticles/:no", HandleGetTiaowen)
