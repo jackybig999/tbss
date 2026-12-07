@@ -95,15 +95,22 @@ func InitDatabases(mldataPath, userdataPath string) error {
 		return fmt.Errorf("userdata.db 未启用 WAL 模式，实际为 %q", journalMode)
 	}
 
-	// 确保 calibration_records 表存在
+	// 全新安装时 userdata.db 为空库：先建 user/admin/usercs/othercs 基础表，再建索引。
+	if err := ensureUserSchema(UserDB); err != nil {
+		return err
+	}
+
+	// 确保 calibration_records 表存在；结构与线上既有库一致（created_at 无默认值，写入方必须显式给出）
 	if _, err := UserDB.Exec(`
 		CREATE TABLE IF NOT EXISTS calibration_records (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			user_id TEXT,
-			precise_time TEXT,
-			adjust_value REAL,
-			confidence REAL,
-			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+			user_id TEXT NOT NULL,
+			precise_time TEXT NOT NULL,
+			adjust_value INTEGER,
+			facts TEXT,
+			confidence INTEGER,
+			created_at TEXT NOT NULL,
+			source TEXT DEFAULT 'system'
 		);
 	`); err != nil {
 		return fmt.Errorf("创建 calibration_records 表失败: %w", err)
