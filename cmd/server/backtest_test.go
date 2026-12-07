@@ -1099,3 +1099,37 @@ func TestCalculateReturnsZhiNianBranchStub(t *testing.T) {
 		t.Errorf("zhiNianBranch = %+v，应如实为未实现", zb)
 	}
 }
+
+// 计算接口应带十九法第一、二法号头；书例（阳男 1968-03-03 00:30）七个号逐项一致。
+func TestCalculateReturnsBook19First(t *testing.T) {
+	initTestEnv(t)
+	gin.SetMode(gin.TestMode)
+	r := api.SetupRouter(filepath.Join("public"))
+	body := `{"year":1968,"month":3,"day":3,"hour":0,"minute":30,"gender":"男","age":40}`
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/api/calculate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || m["success"] != true {
+		t.Fatalf("calculate 失败 code=%d body=%s", w.Code, w.Body.String())
+	}
+	data := m["data"].(map[string]any)
+	b, ok := data["book19First"].(map[string]any)
+	if !ok {
+		t.Fatalf("响应缺少 book19First：%v", data["book19First"])
+	}
+	nums := b["numbers"].([]any)
+	want := []int{2634, 1356, 1452, 2639, 8389, 8293, 4226}
+	if len(nums) != len(want) {
+		t.Fatalf("应有 %d 个号，实际 %d", len(want), len(nums))
+	}
+	for i, w := range want {
+		if int(nums[i].(map[string]any)["no"].(float64)) != w {
+			t.Errorf("第 %d 项应为 %d，实际 %v", i+1, w, nums[i])
+		}
+	}
+	if !strings.Contains(b["verdict"].(string), "未验证") {
+		t.Errorf("verdict 必须如实标“未验证”：%v", b["verdict"])
+	}
+}

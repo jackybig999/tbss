@@ -191,8 +191,9 @@ func HandleCalculationResult(c *gin.Context) {
 	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
 	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
 	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
-	huangJiKaoKe := engine.HuangJiKaoKeMother(calcResult.Sizhu, req.MotherZodiac) // 未填母亲生肖时为 nil
-	videoMethod := engine.VideoMethod(calcResult.Sizhu, req.VideoBasis)           // 独立流派，未验证
+	huangJiKaoKe := engine.HuangJiKaoKeMother(calcResult.Sizhu, req.MotherZodiac)                                                 // 未填母亲生肖时为 nil
+	videoMethod := engine.VideoMethod(calcResult.Sizhu, req.VideoBasis)                                                           // 独立流派，未验证
+	book19First := engine.Book19FirstNumbers(calcResult.GuaInfo, calcResult.HouTianLines, calcResult.NianYang, req.Gender == "男") // 十九法第一、二法，书例已对拍
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
@@ -332,6 +333,7 @@ func HandleCalculationResult(c *gin.Context) {
 			"liuqinChuKe":   liuqinChuKe,
 			"huangJiKaoKe":  huangJiKaoKe,
 			"videoMethod":   videoMethod,
+			"book19First":   book19First,
 			"zhiNianBranch": engine.ZhiNianBranchStatus(),
 			"ming_pan":      tw.MingPan,
 			"yuan_flow":     tw.YuanFlow,

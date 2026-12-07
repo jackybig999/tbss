@@ -76,3 +76,33 @@ func TestBook19NajiaSumExamples(t *testing.T) {
 		t.Errorf("第十一法 己酉 应为 4548，实际 %+v", r11)
 	}
 }
+
+// 第一、二法书例（阳男 1968-03-03 00:30）七个号：2634、1356、1452、2639、8389、8293、4226。
+func TestBook19FirstNumbersExample(t *testing.T) {
+	initTestEnv(t)
+	r := engine.CalculateFull(1968, 3, 3, 0, 30, "男")
+	res := engine.Book19FirstNumbers(r.GuaInfo, r.HouTianLines, r.NianYang, true)
+	if res == nil {
+		t.Fatal("书例应得结果")
+	}
+	want := []int{2634, 1356, 1452, 2639, 8389, 8293, 4226}
+	if len(res.Numbers) != len(want) {
+		t.Fatalf("应得 %d 个号，实际 %d：%+v", len(want), len(res.Numbers), res.Numbers)
+	}
+	for i, w := range want {
+		if res.Numbers[i].No != w {
+			t.Errorf("第 %d 项 %s：得 %d，书为 %d", i+1, res.Numbers[i].Label, res.Numbers[i].No, w)
+		}
+		if res.Numbers[i].Article == nil {
+			t.Errorf("%d 库里没有条文", res.Numbers[i].No)
+		}
+	}
+	// 反向规则（阴男阳女）：加减号对调，其余不变。书里无此例，只验证对称。
+	rev := engine.Book19FirstNumbers(r.GuaInfo, r.HouTianLines, r.NianYang, false)
+	if rev == nil || rev.Numbers[2].No != 1356-96 || rev.Numbers[5].No != 8389+96 || rev.Numbers[1].No != 1356 {
+		t.Errorf("反向规则应为 1260/8485，实际 %+v", rev)
+	}
+	if engine.Book19FirstNumbers(r.GuaInfo, []int{1, 0}, r.NianYang, true) != nil {
+		t.Error("后天卦六爻缺失时应返回 nil（§11.6）")
+	}
+}

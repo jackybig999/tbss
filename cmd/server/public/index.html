@@ -1558,6 +1558,26 @@ function renderHuangJiKaoKe(it) {
     </div>`;
 }
 // 视频法（泽方公开视频）：独立流派。公式与视频白板数字一致，但没有可独立核对的命运事实，故一律标“未验证”。
+// 十九法第一、二法：先天卦、后天卦直接得到的号头（书例已对拍；命运未验证）
+function renderBook19First(b) {
+  if (!b || !Array.isArray(b.numbers)) return '';
+  const rows = b.numbers.map(n => {
+    const a = n.article || {};
+    const age = a.age_info ? `<span style="color:var(--c-gold);">${esc(a.age_info)}</span> ` : '';
+    return `<tr><td>${esc(n.label)}</td>
+      <td onclick="showArticleDetail(${Number(n.no) || 0})" style="cursor:pointer;"><strong>${esc(n.no)}</strong>
+      <div style="font-size:0.85em;color:#555;">${age}${esc(a.original_text || '库内无此条')}</div></td></tr>`;
+  }).join('');
+  return `
+    <div class="section-card">
+      <div class="section-header">十九法·第一、二法号头 ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">${esc(b.system || '')}</small></div>
+      <div class="section-body" style="font-size:0.9em;">
+        <table class="data-table"><tr><th>项目</th><th>条文号</th></tr>${rows}</table>
+        <div class="chain-note"><strong>${esc(b.verdict || '未验证')}</strong>。出处：陈鼎龙《铁版神数十九法秘解》第一、二法与补充页。
+          书例（阳男 1968-03-03 00:30）七个号已与本程序逐项对拍；这些号对应的是否真实命运没有可独立核对的事实，请勿当作断语。</div>
+      </div>
+    </div>`;
+}
 function renderVideoMethod(vm) {
   if (!vm) return '';
   const artHTML = a => a ? `<div style="font-size:0.85em;color:#555;">${esc(a.original_text || '')}</div>` : '';
@@ -1785,6 +1805,7 @@ async function calculate() {
       liuqinChuKe: data.liuqinChuKe || [],
       huangJiKaoKe: data.huangJiKaoKe || null,
       videoMethod: data.videoMethod || null,
+      book19First: data.book19First || null,
       zhiNianBranch: data.zhiNianBranch || null
     };
     const hj = calcData.huangJi || {};
@@ -2112,7 +2133,7 @@ function renderResult(data) {
           ${yuanList.map(art => `<div class="tiaowen-item" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;"><strong>条文 ${art.tiaowen_no}</strong>${art.hj_role ? `<span style="margin-left:8px;color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role)}</span>` : ''}<div>${esc(art.original_text || '')}</div></div>`).join('') || '<div style="color:#888;">暂无加则号</div>'}
         </div>
       </div>`;
-    return renderLiuqinChuKe(data.liuqinChuKe) + renderHuangJiKaoKe(data.huangJiKaoKe) + renderVideoMethod(data.videoMethod) + renderZhiNianBranch(data.zhiNianBranch) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
+    return renderLiuqinChuKe(data.liuqinChuKe) + renderHuangJiKaoKe(data.huangJiKaoKe) + renderBook19First(data.book19First) + renderVideoMethod(data.videoMethod) + renderZhiNianBranch(data.zhiNianBranch) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
   })();
 
   // 用户端结果展示：严格屏蔽复杂推导演算法式，仅展示排盘结果、命盘条文与逐年流年断语
