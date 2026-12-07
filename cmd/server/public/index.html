@@ -1054,6 +1054,16 @@ body {
         <div class="form-group"><label id="factSpouseLabel">配偶生肖（男命填妻，女命填夫）</label><select id="factSpouse"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
       </div>
     </details>
+    <details class="facts-panel" id="eventPanel">
+      <summary>事件考证（按事件和岁数查条文，不需要排盘）</summary>
+      <div class="facts-hint">库里有一类条文按“事件 + 岁数”排成块：条文号 = 块基数 + 10×岁。已知某件事发生在几岁，可在这里查到对应条文，用来核对命盘。只收录已验证的块与岁数区间，区间外不给号；它不预测哪一岁会发生什么。</div>
+      <div class="form-grid">
+        <div class="form-group"><label>事件</label><select id="eventKey"><option value="">加载中…</option></select></div>
+        <div class="form-group"><label>发生岁数</label><input type="number" id="eventAge" min="1" max="100" placeholder="如 4"></div>
+      </div>
+      <button class="btn-primary" type="button" onclick="lookupEventAge()">查条文</button>
+      <div id="eventResult" class="facts-hint"></div>
+    </details>
     <button class="btn-primary" onclick="calculate()">起卦推算</button>
     <div class="db-status" id="dbStatus">正在连接数据库...</div>
   </div>
@@ -1527,6 +1537,44 @@ function renderHuangJiKaoKe(it) {
       </div>
     </div>`;
 }
+// ===== 事件考证 =====
+async function loadEventBlocks() {
+  const sel = document.getElementById('eventKey');
+  if (!sel) return;
+  try {
+    const res = await fetch(`${API_BASE}/event-age/blocks`);
+    const j = await res.json();
+    const blocks = (j && j.success && Array.isArray(j.data)) ? j.data : [];
+    sel.innerHTML = blocks.map(b => `<option value="${esc(b.key)}" data-lo="${esc(b.lo)}" data-hi="${esc(b.hi)}">${esc(b.label)}（${esc(b.lo)}–${esc(b.hi)}岁）</option>`).join('') || '<option value="">暂无</option>';
+  } catch (e) {
+    sel.innerHTML = '<option value="">加载失败</option>';
+  }
+}
+function renderEventResult(r) {
+  const art = r.article || {};
+  const chk = r.age_check || '';
+  const color = chk === '吻合' ? '#2e7d32' : '#888';
+  return `<div class="tiaowen-item" onclick="showArticleDetail(${Number(r.number) || 0})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;">
+    <strong style="color:var(--c-red);">条文 ${esc(r.number)}</strong>
+    <span style="color:var(--c-gold);font-size:0.85em;">${esc(r.block.label)} · ${esc(r.age)}岁</span>
+    <span style="font-size:0.85em;color:${color};">年龄核对：${esc(chk)}</span>
+    <div>${esc(art.original_text || '库内无此条')}</div></div>`;
+}
+async function lookupEventAge() {
+  const key = document.getElementById('eventKey').value;
+  const age = parseInt(document.getElementById('eventAge').value, 10);
+  const out = document.getElementById('eventResult');
+  if (!key || !Number.isFinite(age)) { out.textContent = '请选择事件并填写岁数'; return; }
+  try {
+    const res = await fetch(`${API_BASE}/event-age/lookup?key=${encodeURIComponent(key)}&age=${encodeURIComponent(age)}`);
+    const j = await res.json();
+    out.innerHTML = (j && j.success) ? renderEventResult(j.data) : `<span style="color:var(--c-red);">${esc((j && j.error) || '查询失败')}</span>`;
+  } catch (e) {
+    out.textContent = '查询失败';
+  }
+}
+loadEventBlocks();
+
 function getGender() {
   return document.querySelector('.gender-option.active').dataset.val;
 }
@@ -1876,7 +1924,8 @@ function renderResult(data) {
           <div style="margin-bottom:8px;font-size:0.85em;color:#888;">${esc(ln14.note || '')}${esc(ln14.error ? ' ' + ln14.error : '')}</div>
           <div style="font-size:0.85em;margin-bottom:8px;">先天命数 ${esc(ln14.cong_num || '')}　考刻 ${esc(ln14.moment_cn || '')}　本命数 ${esc(ln14.main_num || '')}　后天命数 ${esc(ln14.pn_num || '')}　农历 ${esc(ln14.lunar_month || '')}月${esc(ln14.lunar_day || '')}日</div>
           ${ln14.current && ln14.current.tiaowen_no ? `<div class="tiaowen-item" onclick="showArticleDetail(${ln14.current.tiaowen_no})" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;cursor:pointer;"><strong style="color:var(--c-red);">${ln14.current.age}岁 ${esc(ln14.current.gz)} 条文 ${ln14.current.tiaowen_no}</strong><div>${esc(ln14.current.original_text||'')}</div></div>` : ''}
-          ${y14.length ? `<div style="max-height:320px;overflow:auto;font-size:0.8em;"><table class="data-table"><tr><th>岁</th><th>干支</th><th>字母</th><th>原号</th><th>校正号</th><th>断语</th></tr>${y14.map(r => `<tr><td>${r.age}</td><td>${esc(r.gz||'')}</td><td>${esc(r.letter||'')}</td><td>${r.n0||''}</td><td>${r.n1||''}</td><td>${esc((r.original_text||'').slice(0,28))}</td></tr>`).join('')}</table></div>` : ''}
+          ${y14.length && ln14.age_stat ? `<div style="font-size:0.8em;color:#888;margin-bottom:6px;">年龄核对（条文年龄标签是否含该岁）：吻合 ${esc(ln14.age_stat['吻合']||0)}　差一岁 ${esc(ln14.age_stat['差一岁']||0)}　不吻合 ${esc(ln14.age_stat['不吻合']||0)}　无标签 ${esc(ln14.age_stat['无标签']||0)}。不吻合与差一岁的年份多为 14-14 表项录入误差，请勿作定论。</div>` : ''}
+          ${y14.length ? `<div style="max-height:320px;overflow:auto;font-size:0.8em;"><table class="data-table"><tr><th>岁</th><th>干支</th><th>字母</th><th>原号</th><th>校正号</th><th>年龄核对</th><th>断语</th></tr>${y14.map(r => `<tr><td>${r.age}</td><td>${esc(r.gz||'')}</td><td>${esc(r.letter||'')}</td><td>${r.n0||''}</td><td>${r.n1||''}</td><td style="color:${r.age_check==='吻合' ? '#2e7d32' : (r.age_check==='不吻合' ? 'var(--c-red)' : '#888')};">${esc(r.age_check||'')}</td><td>${esc((r.original_text||'').slice(0,28))}</td></tr>`).join('')}</table></div>` : ''}
         </div>
       </div>`;
 

@@ -415,7 +415,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 		}
 		isLiu := dayun.LiuNian != nil && dayun.LiuNian.TiaowenNo == n
 		if isLiu {
-			art.HjRole = fmt.Sprintf("张椿来流年 %s", dayun.LiuNian.GanZhi)
+			art.HjRole = fmt.Sprintf("张椿来流年 %s（年龄核对：%s）", dayun.LiuNian.GanZhi, dayun.LiuNian.AgeCheck)
 		} else if dayun.Current != nil {
 			art.HjRole = fmt.Sprintf("张椿来大运 %s", dayun.Current.GanZhi)
 		}

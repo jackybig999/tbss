@@ -134,6 +134,7 @@ type SingleLiuNian struct {
 	GanZhi    string `json:"ganZhi"`
 	TiaowenNo int    `json:"tiaowen_no"`
 	Age       int    `json:"age"`
+	AgeCheck  string `json:"age_check,omitempty"` // 条文年龄标签核对，见 AgeTagCheck
 }
 
 type FullYearItem struct {
@@ -141,6 +142,7 @@ type FullYearItem struct {
 	Year         int    `json:"year"`
 	GanZhi       string `json:"ganZhi"`
 	TiaowenNo    int    `json:"tiaowen_no"`
+	AgeCheck     string `json:"age_check,omitempty"` // 条文年龄标签核对，见 AgeTagCheck
 	OriginalText string `json:"original_text,omitempty"`
 	Category     string `json:"category,omitempty"`
 }
@@ -228,6 +230,7 @@ func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string
 			GanZhi:    gz,
 			TiaowenNo: no,
 			Age:       age,
+			AgeCheck:  AgeTagCheck(no, age),
 		}
 	}
 
@@ -243,12 +246,13 @@ func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string
 			Year:      year + a,
 			GanZhi:    yGz,
 			TiaowenNo: no,
+			AgeCheck:  AgeTagCheck(no, a),
 		})
 	}
 
 	return DayunResult{
 		System:  "铁板神数（张椿来·大运与1-80岁流年取数）",
-		Note:    "大运与流年同四位结构（千=月干+运干，百=日干，十=时干，个=年干+运支生数）。硬证：庚寅甲申丙午甲午乙酉8648。",
+		Note:    "大运与流年同四位结构（千=月干+运干，百=日干，十=时干，个=年干+运支生数）。硬证：庚寅甲申丙午甲午乙酉8648（仅大运一例）。1-80岁流年按同式外推，未获书证；以条文年龄标签核对，随机生辰实测吻合率仅约2%（与随机相当），故流年部分只作参考，页面逐条标注年龄核对结果。",
 		Rows:    rows,
 		Current: current,
 		LiuNian: singleLiu,

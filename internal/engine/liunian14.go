@@ -329,6 +329,7 @@ type LiuNian14YearItem struct {
 	N0           string `json:"n0"`
 	N1           string `json:"n1"`
 	TiaowenNo    int    `json:"tiaowen_no,omitempty"`
+	AgeCheck     string `json:"age_check,omitempty"` // 条文年龄标签核对：吻合/差一岁/不吻合/无标签
 	OriginalText string `json:"original_text,omitempty"`
 	Text0        string `json:"text0,omitempty"`
 	Text1        string `json:"text1,omitempty"`
@@ -359,6 +360,7 @@ type LiuNian14Result struct {
 	PnNum           int                 `json:"pn_num"`
 	Start           int                 `json:"start"`
 	Years           []LiuNian14YearItem `json:"years"`
+	AgeStat         map[string]int      `json:"age_stat,omitempty"` // 各 AgeCheck 结果的年数
 	Current         *LiuNian14YearItem  `json:"current,omitempty"`
 	TiaowenNos      []int               `json:"tiaowen_nos"`
 	TiaowenList     []map[string]any    `json:"tiaowen_list"`
@@ -601,10 +603,16 @@ func ComputeLiuNian14(sizhu SiZhu, gender string, inputYear, inputMonth, inputDa
 			N0:           origFortune,
 			N1:           newFortune,
 			TiaowenNo:    finalNo,
+			AgeCheck:     AgeTagCheck(finalNo, a),
 			OriginalText: mainText,
 			Text0:        text0,
 			Text1:        text1,
 		})
+	}
+
+	ageStat := map[string]int{}
+	for _, y := range years {
+		ageStat[y.AgeCheck]++
 	}
 
 	var curYear *LiuNian14YearItem
@@ -652,6 +660,7 @@ func ComputeLiuNian14(sizhu SiZhu, gender string, inputYear, inputMonth, inputDa
 		PnNum:           pnNum,
 		Start:           start,
 		Years:           years,
+		AgeStat:         ageStat,
 		Current:         curYear,
 		TiaowenNos:      tiaowenNos,
 		TiaowenList:     tiaowenList,

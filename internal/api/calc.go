@@ -504,6 +504,27 @@ func HandleKunjiLookup(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": hit})
 }
 
+// HandleEventBlocks 列出已验证的“事件×岁”块。
+func HandleEventBlocks(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": engine.EventBlocks()})
+}
+
+// HandleEventAgeLookup 按事件键与岁数查条文（考证用：事实 → 条文）。
+func HandleEventAgeLookup(c *gin.Context) {
+	key := c.Query("key")
+	age, err := strconv.Atoi(c.Query("age"))
+	if key == "" || err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "key 与 age（整数）必填"})
+		return
+	}
+	res, lerr := engine.EventAgeLookup(key, age)
+	if lerr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": lerr.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
+}
+
 func HandleGetTiaowen(c *gin.Context) {
 	noStr := c.Param("no")
 	no, err := strconv.Atoi(noStr)

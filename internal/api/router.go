@@ -74,6 +74,13 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 			kj.GET("/lookup", HandleKunjiLookup)
 		}
 
+		// 事件×岁考证（库内已验证的事件块）
+		ev := api.Group("/event-age")
+		{
+			ev.GET("/blocks", HandleEventBlocks)
+			ev.GET("/lookup", HandleEventAgeLookup)
+		}
+
 		// 条文与规则查询
 		api.GET("/tiaowen/:no", HandleGetTiaowen)
 		api.GET("/tiarticles/:no", HandleGetTiaowen)
