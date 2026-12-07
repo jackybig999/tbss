@@ -81,6 +81,7 @@ func GetKunjiData() *KunjiData {
 		}
 		var kd KunjiData
 		if err := json.Unmarshal([]byte(rule.RuleDataRaw), &kd); err == nil {
+			withKunjiExtras(&kd)
 			cachedKunji = &kd
 		}
 	})
