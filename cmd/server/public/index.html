@@ -1052,6 +1052,7 @@ body {
         <div class="form-group"><label>父亲生肖</label><select id="factFather"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
         <div class="form-group"><label>母亲生肖</label><select id="factMother"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
         <div class="form-group"><label id="factSpouseLabel">配偶生肖（男命填妻，女命填夫）</label><select id="factSpouse"><option value="">不详</option><option value="子">鼠（子）</option><option value="丑">牛（丑）</option><option value="寅">虎（寅）</option><option value="卯">兔（卯）</option><option value="辰">龙（辰）</option><option value="巳">蛇（巳）</option><option value="午">马（午）</option><option value="未">羊（未）</option><option value="申">猴（申）</option><option value="酉">鸡（酉）</option><option value="戌">狗（戌）</option><option value="亥">猪（亥）</option></select></div>
+        <div class="form-group"><label>视频法基数（选填，四位）</label><input type="text" id="factVideoBasis" inputmode="numeric" maxlength="4" placeholder="如 9003"></div>
       </div>
     </details>
     <details class="facts-panel" id="eventPanel">
@@ -1537,6 +1538,38 @@ function renderHuangJiKaoKe(it) {
       </div>
     </div>`;
 }
+// 视频法（泽方公开视频）：独立流派。公式与视频白板数字一致，但没有可独立核对的命运事实，故一律标“未验证”。
+function renderVideoMethod(vm) {
+  if (!vm) return '';
+  const artHTML = a => a ? `<div style="font-size:0.85em;color:#555;">${esc(a.original_text || '')}</div>` : '';
+  const rows = (vm.pillars || []).map(r => `<tr>
+      <td>${esc(r.position)}柱 ${esc(r.pillar)}</td>
+      <td>${esc(r.upper)}上${esc(r.lower)}下</td>
+      <td onclick="showArticleDetail(${Number(r.jiaze_no) || 0})" style="cursor:pointer;"><strong>${esc(r.jiaze_no)}</strong>${artHTML(r.jiaze_article)}</td>
+      <td onclick="showArticleDetail(${Number(r.sum_no) || 0})" style="cursor:pointer;"><strong>${esc(r.sum_no)}</strong>${artHTML(r.sum_article)}</td>
+    </tr>`).join('');
+  let basisHTML = '';
+  const b = vm.basis;
+  if (b) {
+    if (b.status === '已演算') {
+      const seq = (b.sequence || []).slice(0, 12).map(it => `<div style="font-size:0.85em;"><strong>${esc(it.no)}</strong> ${esc(it.text || '')}</div>`).join('');
+      basisHTML = `<div style="margin-top:10px;">基数 <strong>${esc(b.basis)}</strong>：前两位和 ${esc(b.pair_sums[0])}→${esc(b.upper)}上，后两位和 ${esc(b.pair_sums[1])}→${esc(b.lower)}下，八卦加则得推命基数 <strong>${esc(b.number)}</strong>。
+        <div style="margin-top:6px;">论命条号：逐加 96（超 13000 减 12000），共 ${esc((b.sequence || []).length)} 条，下列前 12 条：</div>${seq}</div>`;
+    } else {
+      basisHTML = `<div style="margin-top:10px;color:var(--c-red);">基数 ${esc(b.basis)}：${esc(b.status)}。${esc(b.note || '')}</div>`;
+    }
+  }
+  return `
+    <div class="section-card">
+      <div class="section-header">视频法（泽方）· 四柱八条 ${BADGE.pending} <small style="font-size:0.7em;color:var(--c-gold);">${esc(vm.system || '')}</small></div>
+      <div class="section-body" style="font-size:0.9em;">
+        <table class="data-table"><tr><th>柱</th><th>天干卦/地支卦</th><th>八卦加则号</th><th>干支化数号</th></tr>${rows}</table>
+        ${basisHTML}
+        <div class="chain-note"><strong>${esc(vm.verdict || '未验证')}</strong>。来源：${esc(vm.source || '')}。<br>
+          验证到的只有：公式输出与视频白板数字逐项一致，视频展示的条文 4381 与本库逐字相符。号对应的是否真实命运，没有可独立核对的事实；论命序列的年龄标签也不呈时间线。请勿当作断语。</div>
+      </div>
+    </div>`;
+}
 // ===== 事件考证 =====
 async function loadEventBlocks() {
   const sel = document.getElementById('eventKey');
@@ -1611,6 +1644,8 @@ async function calculate() {
   if (fFather) facts.fatherZodiac = fFather;
   if (fMother) facts.motherZodiac = fMother;
   if (fSpouse) facts.spouseZodiac = fSpouse;
+  const fVideo = (document.getElementById('factVideoBasis').value || '').trim();
+  if (/^\d{4}$/.test(fVideo)) facts.videoBasis = parseInt(fVideo, 10);
 
   try {
     const res = await fetch(`${API_BASE}/calculation/result`, {
@@ -1667,7 +1702,8 @@ async function calculate() {
       school_flag: data.tiaowen.school_flag,
       yaoHours: data.yaoHours,
       liuqinChuKe: data.liuqinChuKe || [],
-      huangJiKaoKe: data.huangJiKaoKe || null
+      huangJiKaoKe: data.huangJiKaoKe || null,
+      videoMethod: data.videoMethod || null
     };
     const hj = calcData.huangJi || {};
     calcData.huangJi = {
@@ -1994,7 +2030,7 @@ function renderResult(data) {
           ${yuanList.map(art => `<div class="tiaowen-item" style="display:block;width:100%;margin:8px 0;padding:12px;border:1px solid var(--c-border);border-radius:6px;"><strong>条文 ${art.tiaowen_no}</strong>${art.hj_role ? `<span style="margin-left:8px;color:var(--c-gold);font-size:0.85em;">${esc(art.hj_role)}</span>` : ''}<div>${esc(art.original_text || '')}</div></div>`).join('') || '<div style="color:#888;">暂无加则号</div>'}
         </div>
       </div>`;
-    return renderLiuqinChuKe(data.liuqinChuKe) + renderHuangJiKaoKe(data.huangJiKaoKe) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
+    return renderLiuqinChuKe(data.liuqinChuKe) + renderHuangJiKaoKe(data.huangJiKaoKe) + renderVideoMethod(data.videoMethod) + qinqiHTML + mingPanHTML + yuanHTML + liuNianHTML + ln14HTML + kaokeHTML + zhangHTML + schoolHTML + hjTwHTML;
   })();
 
   // 用户端结果展示：严格屏蔽复杂推导演算法式，仅展示排盘结果、命盘条文与逐年流年断语

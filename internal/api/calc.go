@@ -43,6 +43,7 @@ type CalcRequest struct {
 	BrothersN    *int   `json:"brothers_n"`
 	WifeAlive    string `json:"wife_alive"`
 	SonsN        *int   `json:"sons_n"`
+	VideoBasis   int    `json:"videoBasis"` // 视频法：已选定的四位基数（可选，0 表示不演算）
 	DaughtersN   *int   `json:"daughters_n"`
 	ChildCount   *int   `json:"child_count"`
 }
@@ -191,6 +192,7 @@ func HandleCalculationResult(c *gin.Context) {
 	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
 	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
 	huangJiKaoKe := engine.HuangJiKaoKeMother(calcResult.Sizhu, req.MotherZodiac) // 未填母亲生肖时为 nil
+	videoMethod := engine.VideoMethod(calcResult.Sizhu, req.VideoBasis)           // 独立流派，未验证
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
@@ -329,6 +331,7 @@ func HandleCalculationResult(c *gin.Context) {
 			"qinqi":        qinqi,
 			"liuqinChuKe":  liuqinChuKe,
 			"huangJiKaoKe": huangJiKaoKe,
+			"videoMethod":  videoMethod,
 			"ming_pan":     tw.MingPan,
 			"yuan_flow":    tw.YuanFlow,
 			"liu_nian":     tw.LiuNian,

@@ -1028,3 +1028,47 @@ func TestHuangJiKaoKeMotherBookExample(t *testing.T) {
 		t.Logf("未能核实：书例称 10515 为“此命生人五旬之外必扬眉”，本库实为 %q；会数之后的加数链不输出为结论", art.OriginalText)
 	}
 }
+
+// 测算接口 data.videoMethod：四柱八条必有；填 videoBasis 才演算基数，且始终标“未验证”。
+func TestCalculateReturnsVideoMethod(t *testing.T) {
+	initTestEnv(t)
+	gin.SetMode(gin.TestMode)
+	r := api.SetupRouter(filepath.Join("public"))
+	post := func(body string) (verdict string, nPillars int, basis map[string]any) {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest("POST", "/api/calculate", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("POST /api/calculate code=%d body=%s", w.Code, w.Body.String())
+		}
+		var res struct {
+			Data struct {
+				VideoMethod *struct {
+					Verdict string           `json:"verdict"`
+					Pillars []map[string]any `json:"pillars"`
+					Basis   map[string]any   `json:"basis"`
+				} `json:"videoMethod"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Data.VideoMethod == nil {
+			t.Fatalf("响应缺 videoMethod: %s", w.Body.String())
+		}
+		return res.Data.VideoMethod.Verdict, len(res.Data.VideoMethod.Pillars), res.Data.VideoMethod.Basis
+	}
+	v, n, basis := post(`{"year":1988,"month":7,"day":11,"hour":1,"minute":30,"gender":"男"}`)
+	if n != 4 || basis != nil || !strings.Contains(v, "未验证") {
+		t.Errorf("未填基数：柱数=%d basis=%v verdict=%q", n, basis, v)
+	}
+	_, _, basis = post(`{"year":1988,"month":7,"day":11,"hour":1,"minute":30,"gender":"男","videoBasis":9003}`)
+	if basis == nil || int(basis["number"].(float64)) != 1387 {
+		t.Errorf("videoBasis=9003 应得 1387，实际 %v", basis)
+	}
+	_, _, basis = post(`{"year":1988,"month":7,"day":11,"hour":1,"minute":30,"gender":"男","videoBasis":9999}`)
+	if basis == nil || basis["status"] != engine.VideoStatusUnresolved {
+		t.Errorf("videoBasis=9999 应如实返回视频未给规则，实际 %v", basis)
+	}
+}
