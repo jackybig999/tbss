@@ -1072,3 +1072,30 @@ func TestCalculateReturnsVideoMethod(t *testing.T) {
 		t.Errorf("videoBasis=9999 应如实返回视频未给规则，实际 %v", basis)
 	}
 }
+
+// 值年卦分支是留口：接口必须如实回传“未实现”，不得带任何卦或断语。
+func TestCalculateReturnsZhiNianBranchStub(t *testing.T) {
+	initTestEnv(t)
+	gin.SetMode(gin.TestMode)
+	r := api.SetupRouter(filepath.Join("public"))
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/api/calculate", strings.NewReader(`{"year":1988,"month":7,"day":11,"hour":1,"minute":30,"gender":"男"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	var res struct {
+		Data struct {
+			ZhiNianBranch *struct {
+				Implemented bool     `json:"implemented"`
+				Providers   []string `json:"providers"`
+				Note        string   `json:"note"`
+			} `json:"zhiNianBranch"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || res.Data.ZhiNianBranch == nil {
+		t.Fatalf("响应缺 zhiNianBranch: err=%v body=%s", err, w.Body.String())
+	}
+	zb := res.Data.ZhiNianBranch
+	if zb.Implemented || len(zb.Providers) != 0 || !strings.Contains(zb.Note, "未建立") {
+		t.Errorf("zhiNianBranch = %+v，应如实为未实现", zb)
+	}
+}
