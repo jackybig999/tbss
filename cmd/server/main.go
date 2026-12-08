@@ -40,7 +40,8 @@ func main() {
 		storage.GetRuleCount(), storage.GetArticleCount())
 
 	// 3. 预加载十四表 CSV 引擎 (纯Go零Python)
-	if _, err := engine.GetTables14(filepath.Join(".", "database", "liunian_14biao")); err != nil {
+	engine.SetTables14Dir(filepath.Join(cfg.DBDir, "liunian_14biao"))
+	if _, err := engine.GetTables14(filepath.Join(cfg.DBDir, "liunian_14biao")); err != nil {
 		log.Fatalf("[FATAL] 十四表流年 CSV 引擎初始化失败: %v", err)
 	}
 	log.Printf("[14BIAO] 十四表流年 CSV 引擎预加载就绪")

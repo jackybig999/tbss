@@ -53,6 +53,13 @@ type Tables14 struct {
 	ByCorrection map[string][2]int // base, add
 }
 
+// tables14Dir 是十四表 CSV 目录，默认 ./database/liunian_14biao。服务启动时由 SetTables14Dir
+// 按 DB_DIR 设定（须在首次计算之前调用，GetTables14 只加载一次）。
+var tables14Dir = filepath.Join(".", "database", "liunian_14biao")
+
+// SetTables14Dir 设置十四表 CSV 目录；只应在启动阶段、首次 GetTables14 之前调用。
+func SetTables14Dir(dir string) { tables14Dir = dir }
+
 var (
 	tables14Once sync.Once
 	tables14Inst *Tables14
@@ -372,7 +379,7 @@ type LiuNian14Result struct {
 }
 
 func ComputeLiuNian14(sizhu SiZhu, gender string, inputYear, inputMonth, inputDay, inputHour, inputMinute int, lunarMonth, lunarDay int, isLeap bool, queryTime string, kaokeFacts KaokeFacts, age int) LiuNian14Result {
-	tables, err := GetTables14(filepath.Join(".", "database", "liunian_14biao"))
+	tables, err := GetTables14(tables14Dir)
 	if err != nil {
 		return LiuNian14Result{Ok: false, Error: fmt.Sprintf("十四表初始化失败: %v", err)}
 	}

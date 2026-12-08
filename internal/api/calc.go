@@ -15,6 +15,7 @@ import (
 	"tbgo/internal/storage"
 	"time"
 
+	"github.com/6tail/lunar-go/SolarUtil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -53,22 +54,62 @@ func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return nil, fmt.Errorf("请求格式错误: %w", err)
 	}
-	if req.Year < 1000 || req.Year > 3000 {
-		return nil, fmt.Errorf("年份无效(1000-3000)")
+	if err := validateBirthInput(req.Year, req.Month, req.Day, req.Hour, req.Minute); err != nil {
+		return nil, err
 	}
-	if req.Month < 1 || req.Month > 12 {
-		return nil, fmt.Errorf("月份无效(1-12)")
-	}
-	if req.Day < 1 || req.Day > 31 {
-		return nil, fmt.Errorf("日期无效(1-31)")
-	}
-	if req.Hour < 0 || req.Hour >= 24 {
-		return nil, fmt.Errorf("时辰无效(0-23)")
+	if err := validateAge(req.Age); err != nil {
+		return nil, err
 	}
 	if req.Gender != "男" && req.Gender != "女" {
 		return nil, fmt.Errorf("性别必须是 男 或 女")
 	}
 	return &req, nil
+}
+
+// maxAge 是接口接受的最大岁数。第三方历法库 lunar-go 在年份过大时会在持有全局锁的
+// 状态下 panic 且不释放锁，之后所有排盘请求都会永久阻塞，因此必须在信任边界拒绝（L0 §11.6）。
+const maxAge = 150
+
+// validateBirthInput 校验公历出生时间：年份 1000–3000、日期真实存在（如拒绝 2 月 31 日）、
+// 时 0–23、分 0–59。
+func validateBirthInput(year, month, day, hour, minute int) error {
+	if year < 1000 || year > 3000 {
+		return fmt.Errorf("年份无效(1000-3000)")
+	}
+	if month < 1 || month > 12 {
+		return fmt.Errorf("月份无效(1-12)")
+	}
+	if day < 1 || day > 31 {
+		return fmt.Errorf("日期无效(1-31)")
+	}
+	if !solarDateExists(year, month, day) {
+		return fmt.Errorf("日期不存在(%d-%02d-%02d)", year, month, day)
+	}
+	if hour < 0 || hour >= 24 {
+		return fmt.Errorf("时辰无效(0-23)")
+	}
+	if minute < 0 || minute > 59 {
+		return fmt.Errorf("分钟无效(0-59)")
+	}
+	return nil
+}
+
+// solarDateExists 与第三方历法库 lunar-go 的 NewSolar 判定保持一致：
+// 1582 年 10 月 5–14 日不存在（格里历改历），各月天数及闰年规则直接取自库本身，
+// 这样通过校验的日期一定不会让库 panic（也不会误拒库认可的儒略历闰日，如 1500-02-29）。
+func solarDateExists(year, month, day int) bool {
+	if year == 1582 && month == 10 {
+		return day >= 1 && !(day > 4 && day < 15) && day <= 31
+	}
+	return day >= 1 && day <= SolarUtil.GetDaysOfMonth(year, month)
+}
+
+// validateAge 校验岁数 0–maxAge（0 表示未填）。
+func validateAge(age int) error {
+	if age < 0 || age > maxAge {
+		return fmt.Errorf("岁数无效(0-%d)", maxAge)
+	}
+	return nil
 }
 
 func generateSessionId() string {
@@ -371,6 +412,18 @@ func HandleHuangJi(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少公历年月日参数"})
 		return
 	}
+	if err := validateBirthInput(y, m, d, h, mm); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	if err := validateAge(age); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	if gender != "男" && gender != "女" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "性别必须是 男 或 女"})
+		return
+	}
 	calc := engine.CalculateFull(y, m, d, h, mm, gender)
 	res := engine.CalculateHuangJi(calc.Sizhu, age)
 	c.JSON(http.StatusOK, res)
@@ -427,6 +480,14 @@ func HandleCalibrate(c *gin.Context) {
 	}
 	if req.Year < 1000 || req.Month < 1 || req.Day < 1 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少出生时间"})
+		return
+	}
+	if err := validateBirthInput(req.Year, req.Month, req.Day, req.Hour, req.Minute); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	if req.Gender != "男" && req.Gender != "女" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "性别必须是 男 或 女"})
 		return
 	}
 	calc := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
@@ -546,11 +607,14 @@ func HandleGetTiaowen(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": art})
 }
 
+// maxPublicPageSize 是公开条文列表接口单页上限。
+const maxPublicPageSize = 500
+
 func HandleGetTiaowenList(c *gin.Context) {
 	category := c.Query("category")
 	limit := 30
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, maxPublicPageSize) // 公开接口：一次不许拉走整库 12000 条
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {

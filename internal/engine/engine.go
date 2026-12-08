@@ -72,13 +72,15 @@ func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcRe
 	}
 
 	lunarInfo := map[string]interface{}{
-		"year":          lunar.GetYear(),
-		"month":         lunar.GetMonth(),
-		"day":           lunar.GetDay(),
-		"yearInGanZhi":  lunar.GetYearInGanZhi(),
-		"monthInGanZhi": lunar.GetMonthInGanZhi(),
-		"dayInGanZhi":   lunar.GetDayInGanZhi(),
-		"timeInGanZhi":  lunar.GetTimeInGanZhi(),
+		"year":           lunar.GetYear(),
+		"month":          lunar.GetMonth(),
+		"day":            lunar.GetDay(),
+		"monthInChinese": lunar.GetMonthInChinese(), // 前端“农历”行直接取用，如 四、闰四
+		"dayInChinese":   lunar.GetDayInChinese(),   // 如 廿一
+		"yearInGanZhi":   lunar.GetYearInGanZhi(),
+		"monthInGanZhi":  lunar.GetMonthInGanZhi(),
+		"dayInGanZhi":    lunar.GetDayInGanZhi(),
+		"timeInGanZhi":   lunar.GetTimeInGanZhi(),
 	}
 
 	nayinInfo := map[string]string{
