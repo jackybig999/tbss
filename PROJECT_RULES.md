@@ -30,7 +30,7 @@ language: go
 - **依赖方向**：`cmd/server` → `internal/api` → `internal/engine` → `internal/storage`，只许向右依赖，禁止反向和跨层引用（`storage` 不依赖任何项目内包，`engine` 只依赖 `storage` 的规则/条文缓存）。守卫：`cmd/server/architecture_test.go` 的 `TestPackageDependencyDirection`。
 - **出生时间只有一个入口**：校验、出生地、真太阳时、23 时进位、节气比对用的绝对时刻，全部由 `internal/api/birth.go` 的 `BirthInput.Resolve` 完成；排盘、皇极、坤集考刻等所有按出生时间排盘的接口都必须经它，`api` 其他文件不得直接调用 `engine.ComputeSolarTime / NoCorrection / CalculateFull / GetSiZhu / ListDaYun`。守卫：`TestBirthTimeHasSingleEntry`。
 - **四柱的两套时间**（口径见 `docs/TRUE_SOLAR_TIME.md`）：年柱、月柱及大运按出生的绝对时刻（北京时间）与节气交接时刻比对，必须用 lunar-go 的 `…Exact`（精确到秒）版本；日柱、时柱及起卦、元堂等后续排盘用真太阳时，真太阳时 ≥ 23:00 算第二天子时。
-- **数据访问**：新增代码中 HTTP 处理函数不得直接写 SQL，须经 `internal/storage` 的数据访问函数（查不到统一返回 `storage.ErrNotFound`，数据库错误不得丢弃）。账号表已迁入 `storage/accounts.go`；测算记录读写已迁入 `storage/records.go`；存量直接访问（`admin.go`、`calc.go` 的记录写入、`admin_sql.go`）登记为迁移债，迁移时不得改变对外契约。
+- **数据访问**：新增代码中 HTTP 处理函数不得直接写 SQL，须经 `internal/storage` 的数据访问函数（查不到统一返回 `storage.ErrNotFound`，数据库错误不得丢弃）。账号表已迁入 `storage/accounts.go`；测算记录与考刻记录的读写已迁入 `storage/records.go`；存量直接访问（`admin.go`、`admin_sql.go`）登记为迁移债，迁移时不得改变对外契约。
 - **路由**：按模块文件注册（`routes_calc / routes_reference / routes_auth / routes_admin`，静态资源在 `static.go`）；`router.go` 只做中间件装配与模块挂载。守卫：`TestRouteSnapshot` 固化每条路由与“未登录是否被拦”；有意改路由须 `UPDATE_GOLDEN=1` 重新生成快照并在提交里说明原因（L0 §4.1，契约不顺手改）。
 - **前端共享代码**：用户页、后台、考刻页共用的逻辑只放 `cmd/server/public/js/`（`common.js` 工具、`session.js` 会话与改密、`birth.js` 出生地与真太阳时卡片），页面通过 `SESSION_CONFIG / BIRTH_CONFIG` 配置，不得再复制一份；`.js` 与 `.html` 一样不被浏览器长期缓存。守卫：`TestSharedScriptsReferencedAndNotDuplicated`、`TestFrontendFreeTextIsEscaped`。
 - **响应结构**：`/api/calculate` 等大响应目前仍用 `gin.H` 拼装（约 50 个键），登记为迁移债，改为有类型结构体时须先固化键集合快照。

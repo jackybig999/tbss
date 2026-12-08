@@ -323,17 +323,19 @@ func HandleCalculationResult(c *gin.Context) {
 	// 2. 异步持久化存储 (SafeGo 保护，完全基于已解耦的值类型副本)
 	if err := SafeGo(func(ctx context.Context) {
 		if username != "" {
-			if _, err := storage.UserDB.ExecContext(ctx, `
-				INSERT INTO usercs (username, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, username, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes)); err != nil {
+			if _, err := storage.CreateUserRecord(ctx, storage.NewUserRecord{
+				Username: username, BirthDate: dateStr, BirthTime: timeStr, Gender: reqGender,
+				Sizhu: string(sizhuBytes), GuaName: guaName, YuanTang: ytYao, HuangJi: yuanHui,
+				TiaowenNos: string(nosBytes), ResultJSON: string(resBytes),
+			}); err != nil {
 				log.Printf("[DB] 保存用户测算记录失败: %v", err)
 			}
 		} else {
-			if _, err := storage.UserDB.ExecContext(ctx, `
-				INSERT INTO othercs (session_id, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json, ip_hash)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, sessionId, dateStr, timeStr, reqGender, string(sizhuBytes), guaName, ytYao, yuanHui, string(nosBytes), string(resBytes), ipHash); err != nil {
+			if err := storage.CreateGuestRecord(ctx, storage.NewGuestRecord{
+				SessionID: sessionId, BirthDate: dateStr, BirthTime: timeStr, Gender: reqGender,
+				Sizhu: string(sizhuBytes), GuaName: guaName, YuanTang: ytYao, HuangJi: yuanHui,
+				TiaowenNos: string(nosBytes), ResultJSON: string(resBytes), IPHash: ipHash,
+			}); err != nil {
 				log.Printf("[DB] 保存游客测算记录失败: %v", err)
 			}
 		}
@@ -536,10 +538,10 @@ func HandleCalibrate(c *gin.Context) {
 	confVal := float64(res.Confidence)
 
 	if err := SafeGo(func(ctx context.Context) {
-		if _, err := storage.UserDB.ExecContext(ctx, `
-			INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence, created_at)
-			VALUES (?, ?, ?, ?, ?)
-		`, userId, string(ptJson), adjVal, confVal, time.Now().UTC().Format("2006-01-02T15:04:05.000Z")); err != nil {
+		if err := storage.CreateCalibrationRecord(ctx, storage.NewCalibrationRecord{
+			UserID: userId, PreciseTime: string(ptJson), AdjustValue: adjVal, Confidence: confVal,
+			CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		}); err != nil {
 			log.Printf("[DB] 保存考刻记录失败: %v", err)
 		}
 	}); err != nil {

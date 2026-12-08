@@ -11,9 +11,11 @@ import (
 // 删除函数仍在 userdata.go。
 
 // NewUserRecord 保存一条用户测算记录所需字段；Sizhu/TiaowenNos/ResultJSON 是已序列化的 JSON 文本。
+// YuanTang/HuangJi 列是 INTEGER 亲和：可传数字，或传文本（缺省传空串）由 SQLite 按亲和性转换。
 type NewUserRecord struct {
 	Username, BirthDate, BirthTime, Gender string
-	Sizhu, GuaName, YuanTang, HuangJi      string
+	Sizhu, GuaName                         string
+	YuanTang, HuangJi                      any
 	TiaowenNos, ResultJSON                 string
 }
 
@@ -27,6 +29,38 @@ func CreateUserRecord(ctx context.Context, r NewUserRecord) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// NewGuestRecord 保存一条游客测算记录所需字段（IPHash 是客户端 IP 的截断哈希，不存原始 IP）。
+type NewGuestRecord struct {
+	SessionID, BirthDate, BirthTime, Gender string
+	Sizhu, GuaName                          string
+	YuanTang, HuangJi                       any
+	TiaowenNos, ResultJSON, IPHash          string
+}
+
+// CreateGuestRecord 新增游客测算记录。
+func CreateGuestRecord(ctx context.Context, r NewGuestRecord) error {
+	_, err := UserDB.ExecContext(ctx, `
+		INSERT INTO othercs (session_id, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json, ip_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, r.SessionID, r.BirthDate, r.BirthTime, r.Gender, r.Sizhu, r.GuaName, r.YuanTang, r.HuangJi, r.TiaowenNos, r.ResultJSON, r.IPHash)
+	return err
+}
+
+// NewCalibrationRecord 考刻记录。CreatedAt 由调用方给出（表上 created_at 无默认值）。
+type NewCalibrationRecord struct {
+	UserID, PreciseTime, CreatedAt string
+	AdjustValue, Confidence        float64
+}
+
+// CreateCalibrationRecord 新增考刻记录。
+func CreateCalibrationRecord(ctx context.Context, r NewCalibrationRecord) error {
+	_, err := UserDB.ExecContext(ctx, `
+		INSERT INTO calibration_records (user_id, precise_time, adjust_value, confidence, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, r.UserID, r.PreciseTime, r.AdjustValue, r.Confidence, r.CreatedAt)
+	return err
 }
 
 // MyRecordItem 用户本人的记录列表项（不含 result_json，tiaowen_nos 保持原文）。
