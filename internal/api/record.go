@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"tbgo/internal/storage"
@@ -82,15 +84,15 @@ func HandleUserRecordPost(c *gin.Context) {
 	resStr, _ := json.Marshal(req.ResultJson)
 	twStr, _ := json.Marshal(req.TiaowenRefs)
 
-	res, err := storage.UserDB.Exec(`
-		INSERT INTO usercs (username, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, claims.Username, req.BirthDate, req.BirthTime, req.Gender, string(sizhuStr), req.GuaName, anyToText(req.YuanTang), anyToText(req.HuangJi), string(twStr), string(resStr))
+	id, err := storage.CreateUserRecord(c.Request.Context(), storage.NewUserRecord{
+		Username: claims.Username, BirthDate: req.BirthDate, BirthTime: req.BirthTime, Gender: req.Gender,
+		Sizhu: string(sizhuStr), GuaName: req.GuaName, YuanTang: anyToText(req.YuanTang), HuangJi: anyToText(req.HuangJi),
+		TiaowenNos: string(twStr), ResultJSON: string(resStr),
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "保存记录失败: " + err.Error()})
 		return
 	}
-	id, _ := res.LastInsertId()
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"record_id": id}})
 }
 
@@ -111,45 +113,12 @@ func HandleUserRecordsGet(c *gin.Context) {
 		offset = o
 	}
 
-	rows, err := storage.UserDB.Query(`
-		SELECT id, birth_date, birth_time, gender, COALESCE(sizhu, ''), COALESCE(gua_name, ''),
-		       COALESCE(yuan_tang, 0), COALESCE(huang_ji, 0), COALESCE(tiaowen_nos, '[]'), COALESCE(created_at, '')
-		FROM usercs
-		WHERE username = ?
-		ORDER BY created_at DESC
-		LIMIT ? OFFSET ?
-	`, claims.Username, limit, offset)
+	items, count, err := storage.ListMyRecords(c.Request.Context(), claims.Username, limit, offset)
 	if err != nil {
+		log.Printf("[RECORD] 查询用户记录失败: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "查询失败"})
 		return
 	}
-	defer rows.Close()
-
-	type RecordItem struct {
-		ID         int64  `json:"id"`
-		BirthDate  string `json:"birth_date"`
-		BirthTime  string `json:"birth_time"`
-		Gender     string `json:"gender"`
-		Sizhu      string `json:"sizhu"`
-		GuaName    string `json:"gua_name"`
-		YuanTang   any    `json:"yuan_tang"`
-		HuangJi    any    `json:"huang_ji"`
-		TiaowenNos string `json:"tiaowen_nos"`
-		CreatedAt  string `json:"created_at"`
-	}
-	var items []RecordItem
-	for rows.Next() {
-		var it RecordItem
-		if err := rows.Scan(&it.ID, &it.BirthDate, &it.BirthTime, &it.Gender, &it.Sizhu, &it.GuaName, &it.YuanTang, &it.HuangJi, &it.TiaowenNos, &it.CreatedAt); err == nil {
-			items = append(items, it)
-		}
-	}
-	if items == nil {
-		items = []RecordItem{}
-	}
-
-	var count int
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM usercs WHERE username = ?", claims.Username).Scan(&count)
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": items})
 }
 
@@ -160,45 +129,42 @@ func HandleUserRecordById(c *gin.Context) {
 		return
 	}
 	claims := claimsVal.(*storage.CustomClaims)
-	idStr := c.Param("id")
-
-	var id int64
-	var username, birthDate, birthTime, gender, sizhu, guaName, createdAt string
-	var yuanTang, huangJi any
-	var tiaowenNos, resultJson string
-
-	err := storage.UserDB.QueryRow(`
-		SELECT id, username, birth_date, birth_time, gender, COALESCE(sizhu, ''), COALESCE(gua_name, ''),
-		       yuan_tang, huang_ji, COALESCE(tiaowen_nos, '[]'), COALESCE(result_json, '{}'), COALESCE(created_at, '')
-		FROM usercs
-		WHERE id = ? AND username = ?
-	`, idStr, claims.Username).Scan(&id, &username, &birthDate, &birthTime, &gender, &sizhu, &guaName, &yuanTang, &huangJi, &tiaowenNos, &resultJson, &createdAt)
-
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "记录不存在"})
 		return
 	}
+	rec, err := storage.GetMyRecord(c.Request.Context(), claims.Username, id)
+	if errors.Is(err, storage.ErrNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "记录不存在"})
+		return
+	}
+	if err != nil {
+		log.Printf("[RECORD] 读取记录 %d 失败: %v", id, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "查询失败"})
+		return
+	}
 
 	var resMap map[string]any
-	_ = json.Unmarshal([]byte(resultJson), &resMap)
+	_ = json.Unmarshal([]byte(rec.ResultJSON), &resMap)
 	var twList []any
-	_ = json.Unmarshal([]byte(tiaowenNos), &twList)
+	_ = json.Unmarshal([]byte(rec.TiaowenNos), &twList)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"id":          id,
-			"username":    username,
-			"birth_date":  birthDate,
-			"birth_time":  birthTime,
-			"gender":      gender,
-			"sizhu":       sizhu,
-			"gua_name":    guaName,
-			"yuan_tang":   yuanTang,
-			"huang_ji":    huangJi,
+			"id":          rec.ID,
+			"username":    rec.Username,
+			"birth_date":  rec.BirthDate,
+			"birth_time":  rec.BirthTime,
+			"gender":      rec.Gender,
+			"sizhu":       rec.Sizhu,
+			"gua_name":    rec.GuaName,
+			"yuan_tang":   rec.YuanTang,
+			"huang_ji":    rec.HuangJi,
 			"tiaowen_nos": twList,
 			"result_json": resMap,
-			"created_at":  createdAt,
+			"created_at":  rec.CreatedAt,
 		},
 	})
 }
@@ -214,47 +180,13 @@ func HandleAdminUserRecords(c *gin.Context) {
 		offset = o
 	}
 
-	rows, err := storage.UserDB.Query(`
-		SELECT id, username, birth_date, birth_time, gender, COALESCE(sizhu, ''),
-		       COALESCE(gua_name, ''), COALESCE(yuan_tang, 0), COALESCE(huang_ji, 0),
-		       COALESCE(tiaowen_nos, '[]'), COALESCE(result_json, '{}'), COALESCE(created_at, '')
-		FROM usercs ORDER BY created_at DESC LIMIT ? OFFSET ?
-	`, limit, offset)
+	list, count, err := storage.ListAllUserRecords(c.Request.Context(), limit, offset)
 	if err != nil {
+		// 既有契约：管理端查询失败时回空列表（200）；至少把原因写进日志。
+		log.Printf("[RECORD] 管理端查询用户记录失败: %v", err)
 		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "data": []any{}})
 		return
 	}
-	defer rows.Close()
-
-	type RecItem struct {
-		ID         int64          `json:"id"`
-		Username   string         `json:"username"`
-		BirthDate  string         `json:"birth_date"`
-		BirthTime  string         `json:"birth_time"`
-		Gender     string         `json:"gender"`
-		Sizhu      string         `json:"sizhu"`
-		GuaName    string         `json:"gua_name"`
-		YuanTang   any            `json:"yuan_tang"`
-		HuangJi    any            `json:"huang_ji"`
-		TiaowenNos []int          `json:"tiaowen_nos"`
-		ResultJson map[string]any `json:"result_json"`
-		CreatedAt  string         `json:"created_at"`
-	}
-	var list []RecItem
-	for rows.Next() {
-		var it RecItem
-		var rawNos, rawJson string
-		if err := rows.Scan(&it.ID, &it.Username, &it.BirthDate, &it.BirthTime, &it.Gender, &it.Sizhu, &it.GuaName, &it.YuanTang, &it.HuangJi, &rawNos, &rawJson, &it.CreatedAt); err == nil {
-			_ = json.Unmarshal([]byte(rawNos), &it.TiaowenNos)
-			_ = json.Unmarshal([]byte(rawJson), &it.ResultJson)
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []RecItem{}
-	}
-	var count int
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM usercs").Scan(&count)
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})
 }
 
@@ -269,45 +201,12 @@ func HandleAdminGuestRecords(c *gin.Context) {
 		offset = o
 	}
 
-	rows, err := storage.UserDB.Query(`
-		SELECT id, session_id, birth_date, birth_time, gender, COALESCE(sizhu, ''),
-		       COALESCE(gua_name, ''), COALESCE(yuan_tang, 0), COALESCE(huang_ji, 0),
-		       COALESCE(result_json, '{}'), COALESCE(created_at, '')
-		FROM othercs ORDER BY created_at DESC LIMIT ? OFFSET ?
-	`, limit, offset)
+	list, count, err := storage.ListAllGuestRecords(c.Request.Context(), limit, offset)
 	if err != nil {
+		log.Printf("[RECORD] 管理端查询游客记录失败: %v", err)
 		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "data": []any{}})
 		return
 	}
-	defer rows.Close()
-
-	type GuestRecItem struct {
-		ID         int64          `json:"id"`
-		SessionID  string         `json:"session_id"`
-		BirthDate  string         `json:"birth_date"`
-		BirthTime  string         `json:"birth_time"`
-		Gender     string         `json:"gender"`
-		Sizhu      string         `json:"sizhu"`
-		GuaName    string         `json:"gua_name"`
-		YuanTang   any            `json:"yuan_tang"`
-		HuangJi    any            `json:"huang_ji"`
-		ResultJson map[string]any `json:"result_json"`
-		CreatedAt  string         `json:"created_at"`
-	}
-	var list []GuestRecItem
-	for rows.Next() {
-		var it GuestRecItem
-		var rawJson string
-		if err := rows.Scan(&it.ID, &it.SessionID, &it.BirthDate, &it.BirthTime, &it.Gender, &it.Sizhu, &it.GuaName, &it.YuanTang, &it.HuangJi, &rawJson, &it.CreatedAt); err == nil {
-			_ = json.Unmarshal([]byte(rawJson), &it.ResultJson)
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []GuestRecItem{}
-	}
-	var count int
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM othercs").Scan(&count)
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})
 }
 
