@@ -92,8 +92,7 @@ func TestCalcAsyncPersistenceCharacterization(t *testing.T) {
 	}
 	waitCount(t, 1, `SELECT COUNT(*) FROM usercs`)
 
-	// ---- 考刻 → calibration_records。注意：考刻路由未挂鉴权中间件，handler 取不到 claims，
-	// 因此带令牌的请求也记为 guest（既有行为，特征测试照实固化；是否修复另议）。
+	// ---- 考刻 → calibration_records：带有效令牌记用户名，否则记 guest（路由保持公开）。
 	cal := `{"year":1988,"month":6,"day":15,"hour":14,"minute":0,"gender":"男","fatherZodiac":"龙","motherZodiac":"鸡"}`
 	if code, out := f.call("POST", "/api/calculation/calibrate", tok, cal); code != 200 {
 		t.Skipf("考刻需要完整规则库，当前夹具不可用: %d %v", code, out)
@@ -101,8 +100,11 @@ func TestCalcAsyncPersistenceCharacterization(t *testing.T) {
 	if code, _ := f.call("POST", "/api/calculation/calibrate", "", cal); code != 200 {
 		t.Fatalf("游客考刻: %d", code)
 	}
+	if code, _ := f.call("POST", "/api/calculation/calibrate", "garbage", cal); code != 200 {
+		t.Fatalf("坏令牌按游客处理应 200，实际 %d", code)
+	}
 	waitCount(t, 2, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'guest'`)
-	waitCount(t, 0, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'carol'`)
+	waitCount(t, 1, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'carol'`)
 	var pt, created string
 	var adj, conf float64
 	if err := storage.UserDB.QueryRow(`SELECT precise_time, adjust_value, confidence, created_at FROM calibration_records LIMIT 1`).

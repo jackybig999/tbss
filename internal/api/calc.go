@@ -287,12 +287,9 @@ func HandleCalculationResult(c *gin.Context) {
 	hj := engine.CalculateHuangJi(calcResult.Sizhu, req.Age)
 
 	// 1. 同步提前提取上下文参数，坚决杜绝异步协程 Context 逃逸与数据竞争
-	token := c.GetHeader("Authorization")
 	var username string
-	if strings.HasPrefix(token, "Bearer ") {
-		if claims, err := storage.VerifyToken(token[7:]); err == nil && claims.Type == "user" {
-			username = claims.Username
-		}
+	if claims := optionalClaims(c); claims != nil && claims.Type == "user" {
+		username = claims.Username
 	}
 	sessionId := c.GetHeader("x-session-id")
 	if sessionId == "" {
@@ -474,6 +471,20 @@ type CalibrateReq struct {
 	} `json:"birthTime"`
 }
 
+// optionalClaims 读取请求里可选的登录身份：带有效 Bearer 令牌返回其声明，否则返回 nil（按游客处理）。
+// 用于公开路由（排盘、考刻）：未登录不拒绝，只是不记到个人名下。
+func optionalClaims(c *gin.Context) *storage.CustomClaims {
+	token := c.GetHeader("Authorization")
+	if !strings.HasPrefix(token, "Bearer ") {
+		return nil
+	}
+	claims, err := storage.VerifyToken(token[7:])
+	if err != nil {
+		return nil
+	}
+	return claims
+}
+
 func HandleCalibrate(c *gin.Context) {
 	var req CalibrateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -515,10 +526,8 @@ func HandleCalibrate(c *gin.Context) {
 
 	// 保存到 calibration_records
 	userId := "guest"
-	if claimsVal, ok := c.Get("claims"); ok {
-		if cObj, ok := claimsVal.(*storage.CustomClaims); ok {
-			userId = cObj.Username
-		}
+	if claims := optionalClaims(c); claims != nil {
+		userId = claims.Username
 	}
 	ptJson, _ := json.Marshal(map[string]any{
 		"year":      clock.Year,
