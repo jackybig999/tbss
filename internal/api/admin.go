@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -94,35 +95,25 @@ func getDbTablesList(db *sql.DB) []gin.H {
 }
 
 func HandleAdminStats(c *gin.Context) {
-	var users, admins, userRecords, guestRecords, tbRules, tbArticles, zwRules, zwData, todayUser, todayGuest int
-
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM user").Scan(&users)
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM admin").Scan(&admins)
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM usercs").Scan(&userRecords)
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM othercs").Scan(&guestRecords)
-
-	_ = storage.TbDB.QueryRow("SELECT COUNT(*) FROM tb_rule").Scan(&tbRules)
-	_ = storage.TbDB.QueryRow("SELECT COUNT(*) FROM tb_data").Scan(&tbArticles)
-	_ = storage.TbDB.QueryRow("SELECT COUNT(*) FROM zw_rule").Scan(&zwRules)
-	_ = storage.TbDB.QueryRow("SELECT COUNT(*) FROM zw_data").Scan(&zwData)
-
-	today := time.Now().Format("2006-01-02")
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM usercs WHERE date(created_at) = ?", today).Scan(&todayUser)
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM othercs WHERE date(created_at) = ?", today).Scan(&todayGuest)
+	st, err := storage.LoadDashboardStats(c.Request.Context(), time.Now().Format("2006-01-02"))
+	if err != nil {
+		// 既有契约：个别计数失败时该项为 0、整体仍 200；原因写日志。
+		log.Printf("[ADMIN] 统计查询出错: %v", err)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"users":         users,
-			"admins":        admins,
-			"user_records":  userRecords,
-			"guest_records": guestRecords,
-			"today_user":    todayUser,
-			"today_guest":   todayGuest,
-			"tb_rules":      tbRules,
-			"tb_articles":   tbArticles,
-			"zw_rules":      zwRules,
-			"zw_data":       zwData,
+			"users":         st.Users,
+			"admins":        st.Admins,
+			"user_records":  st.UserRecords,
+			"guest_records": st.GuestRecords,
+			"today_user":    st.TodayUser,
+			"today_guest":   st.TodayGuest,
+			"tb_rules":      st.TbRules,
+			"tb_articles":   st.TbArticles,
+			"zw_rules":      st.ZwRules,
+			"zw_data":       st.ZwData,
 		},
 	})
 }
@@ -184,29 +175,11 @@ func HandleAdminUsers(c *gin.Context) {
 		offset = o
 	}
 
-	rows, err := storage.UserDB.Query(`
-		SELECT id, username, COALESCE(birth_date, ''), COALESCE(gender, ''),
-		       COALESCE(real_name, ''), COALESCE(email, ''), COALESCE(phone, ''), COALESCE(created_at, '')
-		FROM user ORDER BY created_at DESC LIMIT ? OFFSET ?
-	`, limit, offset)
+	list, count, err := storage.ListUsers(c.Request.Context(), limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
-	defer rows.Close()
-
-	var list []storage.UserItem
-	for rows.Next() {
-		var it storage.UserItem
-		if err := rows.Scan(&it.ID, &it.Username, &it.BirthDate, &it.Gender, &it.RealName, &it.Email, &it.Phone, &it.CreatedAt); err == nil {
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []storage.UserItem{}
-	}
-	var count int
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM user").Scan(&count)
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})
 }
 
@@ -223,42 +196,10 @@ func HandleAdminDeleteUser(c *gin.Context) {
 }
 
 func HandleAdminAdminsList(c *gin.Context) {
-	rows, err := storage.UserDB.Query(`
-		SELECT id, username, role, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(permissions, '[]'), is_active, COALESCE(created_at, '')
-		FROM admin ORDER BY created_at DESC
-	`)
+	list, err := storage.ListAdmins(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
-	}
-	defer rows.Close()
-
-	type AdminItem struct {
-		ID          int64  `json:"id"`
-		Username    string `json:"username"`
-		Role        string `json:"role"`
-		Email       string `json:"email"`
-		Phone       string `json:"phone"`
-		Permissions any    `json:"permissions"`
-		IsActive    int    `json:"is_active"`
-		CreatedAt   string `json:"created_at"`
-	}
-	var list []AdminItem
-	for rows.Next() {
-		var it AdminItem
-		var rawPerm string
-		if err := rows.Scan(&it.ID, &it.Username, &it.Role, &it.Email, &it.Phone, &rawPerm, &it.IsActive, &it.CreatedAt); err == nil {
-			var permSlice []string
-			if err := json.Unmarshal([]byte(rawPerm), &permSlice); err == nil {
-				it.Permissions = permSlice
-			} else {
-				it.Permissions = []string{}
-			}
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []AdminItem{}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
 }
@@ -296,15 +237,14 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 		return
 	}
 	permStr, _ := json.Marshal(req.Permissions)
-	res, err := storage.UserDB.Exec(`
-		INSERT INTO admin (username, password_hash, email, phone, role, permissions)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, req.Username, hash, req.Email, req.Phone, req.Role, string(permStr))
+	id, err := storage.CreateAdmin(c.Request.Context(), storage.NewAdmin{
+		Username: req.Username, PasswordHash: hash, Email: req.Email, Phone: req.Phone,
+		Role: req.Role, Permissions: string(permStr),
+	})
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "error": "创建失败: " + err.Error()})
 		return
 	}
-	id, _ := res.LastInsertId()
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"id": id}})
 }
 
@@ -350,8 +290,7 @@ func HandleAdminUpdateRole(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能修改自己的角色"})
 		return
 	}
-	_, err := storage.UserDB.Exec("UPDATE admin SET role = ? WHERE id = ?", req.Role, id)
-	if err != nil {
+	if err := storage.SetAdminRole(c.Request.Context(), id, req.Role); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -371,8 +310,7 @@ func HandleAdminDeleteAdmin(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能删除自己"})
 		return
 	}
-	_, err := storage.UserDB.Exec("DELETE FROM admin WHERE id = ?", id)
-	if err != nil {
+	if err := storage.DeleteAdmin(c.Request.Context(), id); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}

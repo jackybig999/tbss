@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -175,5 +176,91 @@ func SetPasswordHash(ctx context.Context, kind AccountKind, id int64, hash strin
 		return err
 	}
 	_, err = UserDB.ExecContext(ctx, `UPDATE `+tbl+` SET password_hash = ? WHERE id = ?`, hash, id)
+	return err
+}
+
+// ListUsers 管理端：用户列表（按创建时间倒序）与总数。
+func ListUsers(ctx context.Context, limit, offset int) ([]UserItem, int, error) {
+	rows, err := UserDB.QueryContext(ctx, `
+		SELECT id, username, COALESCE(birth_date, ''), COALESCE(gender, ''),
+		       COALESCE(real_name, ''), COALESCE(email, ''), COALESCE(phone, ''), COALESCE(created_at, '')
+		FROM user ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	list := []UserItem{}
+	for rows.Next() {
+		var it UserItem
+		if err := rows.Scan(&it.ID, &it.Username, &it.BirthDate, &it.Gender, &it.RealName, &it.Email, &it.Phone, &it.CreatedAt); err != nil {
+			return nil, 0, fmt.Errorf("读取用户失败: %w", err)
+		}
+		list = append(list, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	var count int
+	if err := UserDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user`).Scan(&count); err != nil {
+		return nil, 0, err
+	}
+	return list, count, nil
+}
+
+// ListAdmins 管理端：全部管理员（按创建时间倒序，不含密码哈希）。permissions 不是合法 JSON 数组时按空数组。
+func ListAdmins(ctx context.Context) ([]AdminItem, error) {
+	rows, err := UserDB.QueryContext(ctx, `
+		SELECT id, username, role, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(permissions, '[]'), COALESCE(is_active, 0), COALESCE(created_at, '')
+		FROM admin ORDER BY created_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []AdminItem{}
+	for rows.Next() {
+		var it AdminItem
+		var rawPerm string
+		if err := rows.Scan(&it.ID, &it.Username, &it.Role, &it.Email, &it.Phone, &rawPerm, &it.IsActive, &it.CreatedAt); err != nil {
+			return nil, fmt.Errorf("读取管理员失败: %w", err)
+		}
+		// 非法 JSON 按空数组；库里存的是 null（创建时未给权限）则保持 null，与既有响应一致。
+		if err := json.Unmarshal([]byte(rawPerm), &it.Permissions); err != nil {
+			it.Permissions = []string{}
+		}
+		list = append(list, it)
+	}
+	return list, rows.Err()
+}
+
+// NewAdmin 新建管理员所需字段（密码已哈希；Permissions 是已序列化的 JSON 数组文本）。
+type NewAdmin struct {
+	Username, PasswordHash, Email, Phone, Role, Permissions string
+}
+
+// CreateAdmin 新增管理员并返回其 id；用户名或邮箱重复等约束冲突以错误返回。
+func CreateAdmin(ctx context.Context, a NewAdmin) (int64, error) {
+	res, err := UserDB.ExecContext(ctx, `
+		INSERT INTO admin (username, password_hash, email, phone, role, permissions)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, a.Username, a.PasswordHash, a.Email, a.Phone, a.Role, a.Permissions)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetAdminRole 更新管理员角色。
+func SetAdminRole(ctx context.Context, id int64, role string) error {
+	_, err := UserDB.ExecContext(ctx, `UPDATE admin SET role = ? WHERE id = ?`, role, id)
+	return err
+}
+
+// DeleteAdmin 删除管理员。
+func DeleteAdmin(ctx context.Context, id int64) error {
+	_, err := UserDB.ExecContext(ctx, `DELETE FROM admin WHERE id = ?`, id)
 	return err
 }
