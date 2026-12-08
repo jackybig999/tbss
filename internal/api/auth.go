@@ -1,9 +1,7 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"tbgo/internal/storage"
@@ -41,31 +39,37 @@ func HandleUserRegister(c *gin.Context) {
 		return
 	}
 
-	var existsId int
-	_ = storage.UserDB.QueryRow("SELECT id FROM user WHERE username = ?", req.Username).Scan(&existsId)
-	if existsId > 0 {
+	ctx := c.Request.Context()
+	if _, err := storage.UserIDByUsername(ctx, req.Username); err == nil {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "error": "用户名已存在"})
+		return
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "注册失败"})
 		return
 	}
 	if req.Email != "" {
-		var emailId int
-		_ = storage.UserDB.QueryRow("SELECT id FROM user WHERE email = ?", req.Email).Scan(&emailId)
-		if emailId > 0 {
+		if _, err := storage.UserIDByEmail(ctx, req.Email); err == nil {
 			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "该邮箱已被注册"})
+			return
+		} else if !errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "注册失败"})
 			return
 		}
 	}
 
-	hash, _ := storage.HashPassword(req.Password)
-	res, err := storage.UserDB.Exec(`
-		INSERT INTO user (username, password_hash, real_name, birth_date, gender, email, phone)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, req.Username, hash, req.RealName, req.BirthDate, req.Gender, req.Email, req.Phone)
+	hash, err := storage.HashPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "密码处理失败"})
+		return
+	}
+	id, err := storage.CreateUser(ctx, storage.NewUser{
+		Username: req.Username, PasswordHash: hash, RealName: req.RealName,
+		BirthDate: req.BirthDate, Gender: req.Gender, Email: req.Email, Phone: req.Phone,
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "注册失败: " + err.Error()})
 		return
 	}
-	id, _ := res.LastInsertId()
 	token, _ := storage.GenerateToken(id, req.Username, "user", "user", "")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -97,27 +101,21 @@ func HandleUserLogin(c *gin.Context) {
 	trimmedPass := strings.TrimSpace(req.Password)
 
 	// 用户登录：严格仅查 user 表，杜绝与管理员表混查混用
-	var id int64
-	var username, hash, realName, birthDate, gender, email, phone string
-	err := storage.UserDB.QueryRow(`
-		SELECT id, username, password_hash, COALESCE(real_name, ''), birth_date, gender, email, COALESCE(phone, '')
-		FROM user WHERE username = ?
-	`, trimmedUser).Scan(&id, &username, &hash, &realName, &birthDate, &gender, &email, &phone)
-
-	if err == nil && storage.CheckPasswordHash(trimmedPass, hash) {
-		token, _ := storage.GenerateToken(id, username, "user", "user", "")
+	u, err := storage.FindUserByUsername(c.Request.Context(), trimmedUser)
+	if err == nil && storage.CheckPasswordHash(trimmedPass, u.PasswordHash) {
+		token, _ := storage.GenerateToken(u.ID, u.Username, "user", "user", "")
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"data": gin.H{
 				"token":      token,
-				"username":   username,
+				"username":   u.Username,
 				"role":       "user",
 				"type":       "user",
-				"real_name":  realName,
-				"birth_date": birthDate,
-				"gender":     gender,
-				"email":      email,
-				"phone":      phone,
+				"real_name":  u.RealName,
+				"birth_date": u.BirthDate,
+				"gender":     u.Gender,
+				"email":      u.Email,
+				"phone":      u.Phone,
 			},
 		})
 		return
@@ -138,27 +136,22 @@ func HandleAdminLogin(c *gin.Context) {
 	trimmedUser := strings.TrimSpace(req.Username)
 	trimmedPass := strings.TrimSpace(req.Password)
 
-	var id int64
-	var username, hash, role, permissions, email, phone string
-	err := storage.UserDB.QueryRow(`
-		SELECT id, username, password_hash, role, COALESCE(permissions, '[]'), COALESCE(email, ''), COALESCE(phone, '')
-		FROM admin WHERE username = ? AND is_active = 1
-	`, trimmedUser).Scan(&id, &username, &hash, &role, &permissions, &email, &phone)
-	if err != nil || !storage.CheckPasswordHash(trimmedPass, hash) {
+	adm, err := storage.FindActiveAdminByUsername(c.Request.Context(), trimmedUser)
+	if err != nil || !storage.CheckPasswordHash(trimmedPass, adm.PasswordHash) {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "管理员用户名或密码错误"})
 		return
 	}
-	token, _ := storage.GenerateToken(id, username, "admin", role, permissions)
+	token, _ := storage.GenerateToken(adm.ID, adm.Username, "admin", adm.Role, adm.Permissions)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
 			"token":       token,
-			"username":    username,
-			"role":        role,
+			"username":    adm.Username,
+			"role":        adm.Role,
 			"type":        "admin",
-			"permissions": permissions,
-			"email":       email,
-			"phone":       phone,
+			"permissions": adm.Permissions,
+			"email":       adm.Email,
+			"phone":       adm.Phone,
 		},
 	})
 }
@@ -170,11 +163,10 @@ func HandleUserProfile(c *gin.Context) {
 		return
 	}
 	claims := claimsVal.(*storage.CustomClaims)
-	var realName, birthDate, gender, email, phone string
-	_ = storage.UserDB.QueryRow(`
-		SELECT COALESCE(real_name, ''), birth_date, gender, email, COALESCE(phone, '')
-		FROM user WHERE id = ?
-	`, claims.UserId).Scan(&realName, &birthDate, &gender, &email, &phone)
+	var u storage.UserAccount
+	if found, err := storage.FindUserByID(c.Request.Context(), claims.UserId); err == nil {
+		u = *found
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
@@ -182,11 +174,11 @@ func HandleUserProfile(c *gin.Context) {
 			"username":   claims.Username,
 			"role":       claims.Role,
 			"type":       claims.Type,
-			"real_name":  realName,
-			"birth_date": birthDate,
-			"gender":     gender,
-			"email":      email,
-			"phone":      phone,
+			"real_name":  u.RealName,
+			"birth_date": u.BirthDate,
+			"gender":     u.Gender,
+			"email":      u.Email,
+			"phone":      u.Phone,
 		},
 	})
 }
@@ -205,12 +197,7 @@ func HandleAuthMe(c *gin.Context) {
 	}
 
 	if claims.Type == "admin" {
-		var id int64
-		var username, role, email, phone, permissions, createdAt string
-		err := storage.UserDB.QueryRow(`
-			SELECT id, username, role, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(permissions, '[]'), COALESCE(created_at, '')
-			FROM admin WHERE id = ?
-		`, claims.UserId).Scan(&id, &username, &role, &email, &phone, &permissions, &createdAt)
+		adm, err := storage.FindAdminByID(c.Request.Context(), claims.UserId)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "管理员不存在"})
 			return
@@ -218,23 +205,18 @@ func HandleAuthMe(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"data": gin.H{
-				"id":          id,
-				"username":    username,
-				"role":        role,
-				"email":       email,
-				"phone":       phone,
-				"permissions": permissions,
-				"created_at":  createdAt,
+				"id":          adm.ID,
+				"username":    adm.Username,
+				"role":        adm.Role,
+				"email":       adm.Email,
+				"phone":       adm.Phone,
+				"permissions": adm.Permissions,
+				"created_at":  adm.CreatedAt,
 				"type":        "admin",
 			},
 		})
 	} else {
-		var id int64
-		var username, realName, birthDate, gender, email, phone, createdAt string
-		err := storage.UserDB.QueryRow(`
-			SELECT id, username, COALESCE(real_name, ''), birth_date, gender, email, COALESCE(phone, ''), COALESCE(created_at, '')
-			FROM user WHERE id = ?
-		`, claims.UserId).Scan(&id, &username, &realName, &birthDate, &gender, &email, &phone, &createdAt)
+		u, err := storage.FindUserByID(c.Request.Context(), claims.UserId)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "用户不存在"})
 			return
@@ -242,14 +224,14 @@ func HandleAuthMe(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"data": gin.H{
-				"id":         id,
-				"username":   username,
-				"real_name":  realName,
-				"birth_date": birthDate,
-				"gender":     gender,
-				"email":      email,
-				"phone":      phone,
-				"created_at": createdAt,
+				"id":         u.ID,
+				"username":   u.Username,
+				"real_name":  u.RealName,
+				"birth_date": u.BirthDate,
+				"gender":     u.Gender,
+				"email":      u.Email,
+				"phone":      u.Phone,
+				"created_at": u.CreatedAt,
 				"role":       "user",
 				"type":       "user",
 			},
@@ -288,13 +270,12 @@ func HandleChangePassword(c *gin.Context) {
 		return
 	}
 
-	tbl := "user"
+	kind := storage.KindUser
 	if claims.Type == "admin" {
-		tbl = "admin"
+		kind = storage.KindAdmin
 	}
-	var hash string
-	err = storage.UserDB.QueryRowContext(c.Request.Context(), fmt.Sprintf("SELECT password_hash FROM %s WHERE id = ?", tbl), claims.UserId).Scan(&hash)
-	if errors.Is(err, sql.ErrNoRows) {
+	hash, err := storage.PasswordHashOf(c.Request.Context(), kind, claims.UserId)
+	if errors.Is(err, storage.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "账户不存在"})
 		return
 	}
@@ -311,7 +292,7 @@ func HandleChangePassword(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "密码处理失败"})
 		return
 	}
-	if _, err := storage.UserDB.ExecContext(c.Request.Context(), fmt.Sprintf("UPDATE %s SET password_hash = ? WHERE id = ?", tbl), newHash, claims.UserId); err != nil {
+	if err := storage.SetPasswordHash(c.Request.Context(), kind, claims.UserId, newHash); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "更新密码失败"})
 		return
 	}
@@ -336,19 +317,15 @@ func HandleRefreshToken(c *gin.Context) {
 	role, permissions := claims.Role, claims.Permissions
 	switch claims.Type {
 	case "admin":
-		var active int
-		var dbUsername string
-		err := storage.UserDB.QueryRowContext(c.Request.Context(),
-			`SELECT username, role, COALESCE(permissions, '[]'), COALESCE(is_active, 0) FROM admin WHERE id = ?`, claims.UserId,
-		).Scan(&dbUsername, &role, &permissions, &active)
-		if err != nil || active != 1 || dbUsername != claims.Username {
+		adm, err := storage.FindAdminByID(c.Request.Context(), claims.UserId)
+		if err != nil || !adm.Active || adm.Username != claims.Username {
 			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
 			return
 		}
+		role, permissions = adm.Role, adm.Permissions
 	case "user":
-		var dbUsername string
-		err := storage.UserDB.QueryRowContext(c.Request.Context(), `SELECT username FROM user WHERE id = ?`, claims.UserId).Scan(&dbUsername)
-		if err != nil || dbUsername != claims.Username {
+		name, err := storage.UsernameOfUser(c.Request.Context(), claims.UserId)
+		if err != nil || name != claims.Username {
 			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
 			return
 		}

@@ -28,9 +28,8 @@ func RequireSuperAdmin() gin.HandlerFunc {
 			deny()
 			return
 		}
-		var role string
-		var active int
-		if err := storage.UserDB.QueryRowContext(c.Request.Context(), `SELECT role, is_active FROM admin WHERE id = ?`, claims.UserId).Scan(&role, &active); err != nil || role != "super" || active != 1 {
+		adm, err := storage.FindAdminByID(c.Request.Context(), claims.UserId)
+		if err != nil || adm.Role != "super" || !adm.Active {
 			deny()
 			return
 		}
