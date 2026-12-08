@@ -1255,24 +1255,45 @@ let currentUser = null;
 localStorage.removeItem('tieban_token'); // 清除旧版共享token
 let authToken = localStorage.getItem('tieban_admin_token');
 
-// 30分钟无操作自动登出
-const INACTIVITY_TIMEOUT = 30 * 60 * 1000;
+// 无操作自动退出：后台 5 分钟。按“最后活动时间戳”判定（存 localStorage，前后台共用），
+// 不依赖单个 setTimeout——标签页被冻结、电脑休眠、刷新或重开页面后仍然有效。
+// 注意：这是前端体验层的退出；令牌本身仍按服务端签发的 24 小时有效期失效。
+const ACTIVITY_KEY = 'tieban_last_active';
+const IDLE_CHECK_INTERVAL_MS = 5000;
 let inactivityTimer = null;
-function resetInactivityTimer() {
-  if (inactivityTimer) clearTimeout(inactivityTimer);
-  if (authToken) {
-    inactivityTimer = setTimeout(() => {
-      doLogout();
-      alert('由于长时间未操作，已自动退出登录，请重新登录');
-    }, INACTIVITY_TIMEOUT);
-  }
+let lastActivityWrite = 0;
+const ADMIN_IDLE_LIMIT_MS = 5 * 60 * 1000;
+function idleLimitMs() { return ADMIN_IDLE_LIMIT_MS; }
+function markActive(force) {
+  if (!authToken) return;
+  const now = Date.now();
+  if (!force && now - lastActivityWrite < 1000) return; // 节流：mousemove 很密
+  lastActivityWrite = now;
+  localStorage.setItem(ACTIVITY_KEY, String(now));
+}
+function idleExceeded() {
+  const last = Number(localStorage.getItem(ACTIVITY_KEY));
+  return !last || Date.now() - last > idleLimitMs();
+}
+function checkIdle() {
+  if (!authToken || !idleExceeded()) return;
+  doLogout();
+  alert('由于长时间未操作，已自动退出登录，请重新登录');
+}
+function startIdleWatch() {
+  if (!inactivityTimer) inactivityTimer = setInterval(checkIdle, IDLE_CHECK_INTERVAL_MS);
+}
+function resetInactivityTimer() { // 登录成功时调用：记一次活动并开始监视
+  markActive(true);
+  startIdleWatch();
 }
 function stopInactivityTimer() {
-  if (inactivityTimer) clearTimeout(inactivityTimer);
+  if (inactivityTimer) clearInterval(inactivityTimer);
   inactivityTimer = null;
+  localStorage.removeItem(ACTIVITY_KEY);
 }
 ['click', 'mousemove', 'keydown', 'scroll', 'touchstart'].forEach(evt => {
-  document.addEventListener(evt, resetInactivityTimer, true);
+  document.addEventListener(evt, () => markActive(false), true);
 });
 
 // 预加载测算相关规则（排卦、元堂）
@@ -1359,6 +1380,7 @@ function doLogout() {
   authToken = null;
   currentUser = null;
   localStorage.removeItem('tieban_admin_token');
+  localStorage.removeItem('tieban_user_token'); // 前台登录页登录的管理员会同时写入该键，不清掉会被前台静默恢复
   clearAuthForms();
   document.getElementById('adminPanel').classList.remove('show');
   document.getElementById('resultPanel').classList.remove('show');
@@ -1465,8 +1487,10 @@ async function checkAuth() {
       if (data.data.role !== 'admin' && data.data.role !== 'super' && data.data.type !== 'admin') {
         throw new Error('非管理员账号，无权访问中台');
       }
+      if (idleExceeded()) throw new Error('idle'); // 离开太久（含关闭后重开页面）：回到登录页
       currentUser = data.data;
       onLoginSuccess();
+      startIdleWatch();
     } else {
       throw new Error('auth failed');
     }
@@ -1474,6 +1498,8 @@ async function checkAuth() {
     authToken = null;
     currentUser = null;
     localStorage.removeItem('tieban_admin_token');
+    localStorage.removeItem('tieban_user_token');
+    localStorage.removeItem(ACTIVITY_KEY);
     document.getElementById('adminPanel').classList.remove('show');
     openAuthModal();
   }
@@ -1750,11 +1776,7 @@ function renderAdminVerificationResult(d) {
   </div>`;
 
   // 步骤 3：以数起卦演算法式
-  const isMale = input.gender === '男';
-  const isYang = d.nianYang;
-  const isDanShang = (isMale && isYang) || (!isMale && !isYang);
-  const danStep = gua.danSum <= 25 ? `${gua.danSum} ≤ 25，去十取余得 <strong>${gua.danYu}</strong>` : `${gua.danSum} > 25，减25得 ${gua.danSum - 25}，再去十取余得 <strong>${gua.danYu}</strong>`;
-  const shuangStep = gua.shuangSum <= 30 ? `${gua.shuangSum} ≤ 30，去十取余得 <strong>${gua.shuangYu}</strong>` : `${gua.shuangSum} > 30，减30得 ${gua.shuangSum - 30}，再去十取余得 <strong>${gua.shuangYu}</strong>`;
+  const isDanShang = !!gua.danNormal; // 取引擎结果，不在前端按性别/年干重算
 
   html += `
   <div class="step-card">
@@ -1767,12 +1789,12 @@ function renderAdminVerificationResult(d) {
         <div class="calc-formula">
           <div style="color:var(--c-red);font-weight:700;">天数计算（单数相加）：</div>
           <div>${(gua.danNums||[]).join(' + ')} = 和为 <strong>${gua.danSum}</strong></div>
-          <div>${danStep} ➔ 起天数卦为 <strong style="color:var(--c-red);">【${gua.danGua}】</strong></div>
+          <div>${esc(gua.danRule || '')}</div>
         </div>
         <div class="calc-formula">
           <div style="color:var(--c-red);font-weight:700;">地数计算（双数相加）：</div>
           <div>${(gua.shuangNums||[]).join(' + ')} = 和为 <strong>${gua.shuangSum}</strong></div>
-          <div>${shuangStep} ➔ 起地数卦为 <strong style="color:var(--c-red);">【${gua.shuangGua}】</strong></div>
+          <div>${esc(gua.shuangRule || '')}</div>
         </div>
       </div>
       <div class="calc-formula" style="background:#f4f9f4;">
@@ -1794,13 +1816,12 @@ function renderAdminVerificationResult(d) {
   <div class="step-card">
     <div class="step-card-header">
       <span>步骤四 · 卦起元堂（动爻）定位演算法式</span>
-      <span class="step-badge">阳时阳爻 / 阴时阴爻</span>
+      <span class="step-badge">按时辰取第几个阳爻 / 阴爻</span>
     </div>
     <div class="step-card-body">
       <div class="calc-formula">
-        <div><strong>时辰属性：</strong>${d.shiChen}时（${yuan.isYangShi ? '阳时' : '阴时'}）</div>
-        <div><strong>卦爻阴阳：</strong>阳爻共 <strong>${yuan.yangCount}</strong> 个，阴爻共 <strong>${yuan.yinCount}</strong> 个</div>
-        <div><strong>元堂定位：</strong>${yuan.isYangShi ? '阳时起阳爻，顺数遇阳止' : '阴时起阴爻，顺数遇阴止'} ➔ 动爻精确定位在 <strong style="color:var(--c-red);font-size:1.25em;">第 ${yuan.yao} 爻</strong>（图中高亮显示）</div>
+        <div><strong>取爻过程：</strong>${esc(yuan.rule || '')}</div>
+        <div><strong>动爻：</strong><strong style="color:var(--c-red);font-size:1.25em;">第 ${yuan.yao} 爻</strong>（图中高亮显示）</div>
       </div>
     </div>
   </div>`;
@@ -1931,7 +1952,7 @@ function renderAdminVerificationResult(d) {
       </div>
       <div class="calc-formula" style="background:#f4f9f4;border-left:4px solid green;margin-bottom:12px;">
         <strong style="color:green;">附录P 5838核心断言自检：</strong>
-        <span style="color:#2d6a2e;">八卦加则基数 5838 核心断言比对 ➔ <strong>✓ 算法内核自检 PASS (100% 吻合古籍加则闭环基准)</strong></span>
+        <span style="color:#2d6a2e;">附录P 示例（上震坤坎艮 → 5838）在服务启动时自检，未通过则服务拒绝启动；本页能正常打开即表示该自检已通过。</span>
       </div>
       <div style="font-size:0.85em;color:#666;">
         <strong>加则衍生考刻候选数序列：</strong>${cands.slice(0, 8).map(c => `<span style="display:inline-block;padding:2px 6px;margin:2px;background:#fff;border:1px solid #ddd;border-radius:3px;">${c}</span>`).join('')}

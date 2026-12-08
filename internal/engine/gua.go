@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/6tail/lunar-go/calendar"
@@ -92,6 +93,12 @@ type GuaInfo struct {
 	DanGua    string `json:"danGua"`
 	ShuangGua string `json:"shuangGua"`
 	DanNormal bool   `json:"danNormal"`
+	// DanNums / ShuangNums 是参与相加的各个单数 / 双数（按四柱顺序），DanRule / ShuangRule 是引擎实际采用的
+	// “减数、去十取余、余 0 取十位、余 5 寄宫”过程说明，后台步骤三原样显示，前端不自己推演。
+	DanNums    []int  `json:"danNums"`
+	ShuangNums []int  `json:"shuangNums"`
+	DanRule    string `json:"danRule"`
+	ShuangRule string `json:"shuangRule"`
 	// WinterHalf 出生日在冬至（含）之后、夏至之前。纯乾、纯坤的元堂取法依赖它（docx §四）。
 	WinterHalf bool `json:"winterHalf"`
 	// YangMonth 出生月令（节气月）为阳月：寅辰午申戌子。坎、屯、蹇三卦的变卦依赖它（docx §五）。
@@ -106,6 +113,9 @@ type YuanTangInfo struct {
 	YinCount  int  `json:"yinCount"`
 	// KeepYao 为真时动爻不翻转（坎屯蹇遇月令不易爻，docx §五），前端据此显示，不自行判断。
 	KeepYao bool `json:"keepYao"`
+	// Rule 是引擎实际采用的取爻说明（取第几个阳爻/阴爻，或纯乾纯坤的循环取法），后台步骤四原样显示，
+	// 前端不自己描述规则，免得与引擎取法不一致。
+	Rule string `json:"rule"`
 }
 
 // PillarGuaItem 单柱起卦结果
@@ -262,13 +272,17 @@ func GetGuaFromNum(n int) string {
 func GetQiGua(sizhu SiZhu, baziNums []BaZiNumItem, gender string, year int) GuaInfo {
 	danSum := 0
 	shuangSum := 0
+	danNums := []int{}
+	shuangNums := []int{}
 
 	for _, item := range baziNums {
 		for _, n := range item.All {
 			if n%2 == 1 {
 				danSum += n
+				danNums = append(danNums, n)
 			} else {
 				shuangSum += n
+				shuangNums = append(shuangNums, n)
 			}
 		}
 	}
@@ -346,6 +360,15 @@ func GetQiGua(sizhu SiZhu, baziNums []BaZiNumItem, gender string, year int) GuaI
 		shuangGua = GetGuaFromNum(shuangYu)
 	}
 
+	danRule := yuRule(danSum, 25, danYu, danGua)
+	shuangRule := yuRule(shuangSum, 30, shuangYu, shuangGua)
+	if danYu == 5 {
+		danRule += fmt.Sprintf("；余 5 寄宫：按%s、%s命、%s取【%s】", yuanYun, gender, map[bool]string{true: "阳年", false: "阴年"}[isYangNian], danGua)
+	}
+	if shuangYu == 5 {
+		shuangRule += fmt.Sprintf("；余 5 寄宫：按%s、%s命、%s取【%s】", yuanYun, gender, map[bool]string{true: "阳年", false: "阴年"}[isYangNian], shuangGua)
+	}
+
 	var shang, xia string
 	if danNormal {
 		shang = danGua
@@ -360,18 +383,22 @@ func GetQiGua(sizhu SiZhu, baziNums []BaZiNumItem, gender string, year int) GuaI
 	lines := append(upperLines, lowerLines...)
 
 	return GuaInfo{
-		Name:      GetGuaName(xia, shang),
-		FullName:  GetGuaFullName(shang, xia),
-		Shang:     shang,
-		Xia:       xia,
-		Lines:     lines,
-		DanSum:    danSum,
-		ShuangSum: shuangSum,
-		DanYu:     danYu,
-		ShuangYu:  shuangYu,
-		DanGua:    danGua,
-		ShuangGua: shuangGua,
-		DanNormal: danNormal,
+		DanNums:    danNums,
+		ShuangNums: shuangNums,
+		DanRule:    danRule,
+		ShuangRule: shuangRule,
+		Name:       GetGuaName(xia, shang),
+		FullName:   GetGuaFullName(shang, xia),
+		Shang:      shang,
+		Xia:        xia,
+		Lines:      lines,
+		DanSum:     danSum,
+		ShuangSum:  shuangSum,
+		DanYu:      danYu,
+		ShuangYu:   shuangYu,
+		DanGua:     danGua,
+		ShuangGua:  shuangGua,
+		DanNormal:  danNormal,
 	}
 }
 
@@ -384,12 +411,7 @@ func GetQiGua(sizhu SiZhu, baziNums []BaZiNumItem, gender string, year int) GuaI
 // 采用自上而下的：乾——女命冬至后夏至前；坤——男命夏至后冬至前。
 // docx 对“女命阴时、夏至后冬至前、纯乾”写作“比照男例”，与另一份提取稿（“由上而往下”）不一致，这里按 docx 原文。
 func pureYuanTang(isQian, isYangShi bool, scIndex int, female, winterHalf bool) int {
-	topDown := false
-	if isQian {
-		topDown = female && winterHalf
-	} else {
-		topDown = !female && !winterHalf
-	}
+	topDown := pureTopDown(isQian, female, winterHalf)
 	if isYangShi {
 		if topDown {
 			return 6 - scIndex%3
@@ -401,6 +423,33 @@ func pureYuanTang(isQian, isYangShi bool, scIndex int, female, winterHalf bool) 
 		return 3 - j
 	}
 	return 4 + j
+}
+
+// yuRule 描述“和 → 余数”的计算过程，与 GetQiGua 的取余逻辑一一对应：
+// 和超过 limit（单数 25、双数 30）先减 limit；再去十取余；余 0 时取十位数。gua 为最终所起之卦。
+func yuRule(sum, limit, yu int, gua string) string {
+	base := sum
+	var s string
+	if sum > limit {
+		base = sum - limit
+		s = fmt.Sprintf("和 %d > %d，减 %d 得 %d", sum, limit, limit, base)
+	} else {
+		s = fmt.Sprintf("和 %d ≤ %d", sum, limit)
+	}
+	if base%10 == 0 {
+		s += fmt.Sprintf("，去十后余 0，取十位数 %d", yu)
+	} else {
+		s += fmt.Sprintf("，去十取余得 %d", yu)
+	}
+	return s + fmt.Sprintf(" → 起【%s】", gua)
+}
+
+// pureTopDown 纯乾/纯坤是否采用“自上而下”的取法（见 pureYuanTang 注释）。
+func pureTopDown(isQian, female, winterHalf bool) bool {
+	if isQian {
+		return female && winterHalf
+	}
+	return !female && !winterHalf
 }
 
 // IsWinterHalf 出生日是否在冬至（含当日）之后、夏至之前。与 lunar-go 的 GetTimeNineStar 同一判断：
@@ -435,31 +484,23 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 	// 时辰序号 0..11（子=0）。strings.Index 返回的是字节偏移，汉字占 3 字节，须除以 3。
 	scIndex := strings.Index("子丑寅卯辰巳午未申酉戌亥", GetShiChen(hour)) / len("子")
 
-	findYang := func(ord int) int {
+	pick := "" // 本次取爻的说明，随 findYang / findYin / 纯乾坤分支写入
+	find := func(kind string, want int, ord int) int {
 		c := 0
 		for pos := 1; pos <= 6; pos++ {
-			if lines[6-pos] == 1 {
+			if lines[6-pos] == want {
 				c++
 				if c == ord {
+					pick = fmt.Sprintf("自初爻向上数，取第 %d 个%s爻 → 第 %d 爻", ord, kind, pos)
 					return pos
 				}
 			}
 		}
+		pick = fmt.Sprintf("卦中没有第 %d 个%s爻，按初爻处理 → 第 1 爻", ord, kind)
 		return 1
 	}
-
-	findYin := func(ord int) int {
-		c := 0
-		for pos := 1; pos <= 6; pos++ {
-			if lines[6-pos] == 0 {
-				c++
-				if c == ord {
-					return pos
-				}
-			}
-		}
-		return 1
-	}
+	findYang := func(ord int) int { return find("阳", 1, ord) }
+	findYin := func(ord int) int { return find("阴", 0, ord) }
 
 	var yao int
 	switch yangCount {
@@ -535,20 +576,39 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 			yao = findYin((scIndex-6)%3 + 1)
 		}
 	case 6, 0:
-		yao = pureYuanTang(yangCount == 6, isYangShi, scIndex, gender == "女", gua.WinterHalf)
+		isQian := yangCount == 6
+		yao = pureYuanTang(isQian, isYangShi, scIndex, gender == "女", gua.WinterHalf)
+		name, dir := "坤", "自下而上"
+		if isQian {
+			name = "乾"
+		}
+		if pureTopDown(isQian, gender == "女", gua.WinterHalf) {
+			dir = "自上而下"
+		}
+		half := "夏至后冬至前"
+		if gua.WinterHalf {
+			half = "冬至后夏至前"
+		}
+		pick = fmt.Sprintf("纯%s卦，%s命、%s：%s，按时辰在三爻内循环取爻 → 第 %d 爻", name, gender, half, dir, yao)
 	default:
 		yao = 1
 	}
 
 	if yao < 1 || yao > 6 {
 		yao = 1
+		pick = "取爻结果越界，按初爻处理 → 第 1 爻"
 	}
 
+	shiType := "阴时"
+	if isYangShi {
+		shiType = "阳时"
+	}
 	return YuanTangInfo{
 		Yao:       yao,
 		IsYangShi: isYangShi,
 		YangCount: yangCount,
 		YinCount:  yinCount,
+		Rule:      fmt.Sprintf("%s时（%s），卦中阳爻 %d 个、阴爻 %d 个：%s", GetShiChen(hour), shiType, yangCount, yinCount, pick),
 	}
 }
 

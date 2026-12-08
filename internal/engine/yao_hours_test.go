@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -55,4 +57,31 @@ func TestYaoHoursOneYinGuaNoon(t *testing.T) {
 	if r.YaoHours[0] != "午未" {
 		t.Errorf("上爻应为 午未，实际 %v", r.YaoHours)
 	}
+}
+
+// 元堂说明由引擎生成，其中的“→ 第 N 爻”必须与 Yao 一致（含纯乾、纯坤与一阴一阳卦）。
+func TestYuanTangRuleMatchesYao(t *testing.T) {
+	re := regexp.MustCompile(`→ 第 (\d) 爻`)
+	pure := 0
+	for y := 1900; y <= 2030; y += 3 {
+		for _, h := range []int{0, 1, 5, 8, 12, 15, 19, 22} {
+			for _, g := range []string{"男", "女"} {
+				r := CalculateFull(y, (y%12)+1, (y%27)+1, h, 10, g)
+				m := re.FindStringSubmatch(r.YuanTang.Rule)
+				if m == nil || m[1] != strconv.Itoa(r.YuanTang.Yao) {
+					t.Fatalf("%d %d时 %s: rule=%q yao=%d", y, h, g, r.YuanTang.Rule, r.YuanTang.Yao)
+				}
+				if !strings.Contains(r.YuanTang.Rule, "时（") {
+					t.Fatalf("说明缺少时辰: %q", r.YuanTang.Rule)
+				}
+				if r.GuaInfo.Name == "乾" || r.GuaInfo.Name == "坤" {
+					pure++
+					if !strings.Contains(r.YuanTang.Rule, "纯") {
+						t.Fatalf("纯乾坤说明不对: %q", r.YuanTang.Rule)
+					}
+				}
+			}
+		}
+	}
+	t.Logf("覆盖纯乾坤样本 %d 个", pure)
 }

@@ -1125,25 +1125,50 @@ let currentUser = null;
 localStorage.removeItem('tieban_token'); // 清除旧版共享token
 let authToken = localStorage.getItem('tieban_user_token');
 
-// 30分钟无操作自动登出
-const INACTIVITY_TIMEOUT = 30 * 60 * 1000;
+// 无操作自动退出：普通用户 15 分钟，管理员身份 5 分钟。按“最后活动时间戳”判定（存 localStorage，前后台共用），
+// 不依赖单个 setTimeout——标签页被冻结、电脑休眠、刷新或重开页面后仍然有效。
+// 注意：这是前端体验层的退出；令牌本身仍按服务端签发的 24 小时有效期失效。
+const ACTIVITY_KEY = 'tieban_last_active';
+const IDLE_CHECK_INTERVAL_MS = 5000;
 let inactivityTimer = null;
-function resetInactivityTimer() {
-  if (inactivityTimer) clearTimeout(inactivityTimer);
-  if (authToken) {
-    inactivityTimer = setTimeout(() => {
-      doLogout();
-      openAuthModal();
-      alert('由于长时间未操作，已自动退出登录，请重新登录');
-    }, INACTIVITY_TIMEOUT);
-  }
+let lastActivityWrite = 0;
+const USER_IDLE_LIMIT_MS = 15 * 60 * 1000;
+const ADMIN_IDLE_LIMIT_MS = 5 * 60 * 1000;
+function idleLimitMs() {
+  const isAdm = currentUser && (currentUser.type === 'admin' || currentUser.role === 'super');
+  return isAdm ? ADMIN_IDLE_LIMIT_MS : USER_IDLE_LIMIT_MS;
+}
+function markActive(force) {
+  if (!authToken) return;
+  const now = Date.now();
+  if (!force && now - lastActivityWrite < 1000) return; // 节流：mousemove 很密
+  lastActivityWrite = now;
+  localStorage.setItem(ACTIVITY_KEY, String(now));
+}
+function idleExceeded() {
+  const last = Number(localStorage.getItem(ACTIVITY_KEY));
+  return !last || Date.now() - last > idleLimitMs();
+}
+function checkIdle() {
+  if (!authToken || !idleExceeded()) return;
+  doLogout();
+  openAuthModal();
+  alert('由于长时间未操作，已自动退出登录，请重新登录');
+}
+function startIdleWatch() {
+  if (!inactivityTimer) inactivityTimer = setInterval(checkIdle, IDLE_CHECK_INTERVAL_MS);
+}
+function resetInactivityTimer() { // 登录成功时调用：记一次活动并开始监视
+  markActive(true);
+  startIdleWatch();
 }
 function stopInactivityTimer() {
-  if (inactivityTimer) clearTimeout(inactivityTimer);
+  if (inactivityTimer) clearInterval(inactivityTimer);
   inactivityTimer = null;
+  localStorage.removeItem(ACTIVITY_KEY);
 }
 ['click', 'mousemove', 'keydown', 'scroll', 'touchstart'].forEach(evt => {
-  document.addEventListener(evt, resetInactivityTimer, true);
+  document.addEventListener(evt, () => markActive(false), true);
 });
 
 // ================= 认证系统 =================
@@ -1234,6 +1259,7 @@ async function doUserLogin() {
     currentUser = data.data;
     closeAuthModal();
     if (currentUser.type === 'admin' || currentUser.role === 'super') {
+      markActive(true); // 后台页据此判断是否空闲过久
       window.location.href = '/admin.html';
       return;
     }
@@ -1309,6 +1335,7 @@ function doLogout() {
   authToken = null;
   currentUser = null;
   localStorage.removeItem('tieban_user_token');
+  localStorage.removeItem('tieban_admin_token'); // 管理员身份在前台登录时会同时写入，登出要一起清
   clearAuthForms();
   document.getElementById('authBar').innerHTML = '<button onclick="openAuthModal()">登 录</button>';
   document.getElementById('userRecordsPanel').classList.remove('show');
@@ -1405,16 +1432,21 @@ async function checkAuth() {
     const data = await res.json();
     if (data.success) {
       currentUser = data.data;
+      if (idleExceeded()) throw new Error('idle'); // 离开太久（含关闭后重开页面）：按未登录处理
       if (currentUser.type === 'admin' || currentUser.role === 'super') {
         localStorage.setItem('tieban_admin_token', authToken);
       }
       onLoginSuccess();
+      startIdleWatch();
     } else {
       throw new Error('auth failed');
     }
   } catch (e) {
     authToken = null;
+    currentUser = null;
     localStorage.removeItem('tieban_user_token');
+    localStorage.removeItem('tieban_admin_token');
+    localStorage.removeItem(ACTIVITY_KEY);
     document.getElementById('authBar').innerHTML = '<button onclick="openAuthModal()">登 录</button>';
   }
 }
