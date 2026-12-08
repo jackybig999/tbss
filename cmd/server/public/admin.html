@@ -1841,7 +1841,7 @@ function renderAdminVerificationResult(d) {
         <thead><tr><th>爻位</th><th>六爻</th><th>五爻</th><th>四爻</th><th>三爻</th><th>二爻</th><th>初爻</th></tr></thead>
         <tbody>
           <tr><td>爻象</td>${(gua.lines||[]).map(l => `<td>${l===1?'阳 ⚊':'阴 ⚋'}</td>`).join('')}</tr>
-          <tr><td>时辰配位</td>${(d.yaoHours||YAO_HOURS).map(h => `<td>${h}</td>`).join('')}</tr>
+          <tr><td>时辰配位</td>${(d.yaoHours||[]).map(h => `<td>${esc(h) || '—'}</td>`).join('')}</tr>
         </tbody>
       </table>
     </div>
@@ -2070,14 +2070,13 @@ function renderTiaowenItem(art) {
 }
 
 
-const YAO_HOURS = ['戌亥','申酉','午未','辰巳','寅卯','子丑'];
 function renderGuaLines(lines, dongYao, showHours, customHours) {
   let html = '';
   for (let i = 0; i < 6; i++) {
     const yaoNum = 6 - i;
     const isDong = yaoNum === dongYao;
     const type = lines[i] === 1 ? 'yang' : 'yin';
-    const hourLabel = customHours ? customHours[i] : YAO_HOURS[i];
+    const hourLabel = customHours ? esc(customHours[i]) : '';
     if (showHours) {
       html += `<div class="gua-line-wrap"><span class="gua-hour-label">${hourLabel}</span><div class="gua-line ${esc(type)} ${isDong?'dong':''}"></div></div>`;
     } else {

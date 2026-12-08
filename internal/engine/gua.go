@@ -552,6 +552,28 @@ func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {
 	}
 }
 
+// shiChenRepHours 十二时辰各取一个代表钟点（与 GetShiChen 的分段对应），顺序为子丑寅卯辰巳午未申酉戌亥。
+var shiChenRepHours = [12]int{0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21}
+
+// YaoHoursFor 卦图每爻旁的“时辰配位”：本命时辰所属阴阳（阳时子–巳 / 阴时午–亥）中，
+// 哪些时辰会把元堂落在该爻上。直接用 GetYuanTang 反推，保证与元堂定位同源——
+// 例如一阴卦、午时：午未同落在唯一的阴爻上，其余各爻为空串。
+// 返回长度 6，下标 0 为上爻、5 为初爻（与 GuaInfo.Lines 同序）。
+func YaoHoursFor(gua GuaInfo, hour int, gender string, month int) []string {
+	res := make([]string, 6)
+	yang := IsYangShiChen(hour)
+	start := 0
+	if !yang {
+		start = 6
+	}
+	for i := start; i < start+6; i++ {
+		rep := shiChenRepHours[i]
+		yao := GetYuanTang(gua, rep, gender, month).Yao // 1=初爻
+		res[6-yao] += string([]rune("子丑寅卯辰巳午未申酉戌亥")[i])
+	}
+	return res
+}
+
 // PillarQiGua 单柱起卦：单数为上卦、双数为下卦，不分男女（docx §十二）。
 // 余数为 5 时按“五数寄宫”歌诀（docx §三）：元运看 year，阴阳年看出生年的天干 nianGan（不是本柱干）；
 // 歌诀按“出生年”分阴阳，单柱起卦沿用同一口径。

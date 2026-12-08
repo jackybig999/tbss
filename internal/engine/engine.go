@@ -90,7 +90,7 @@ func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcRe
 		"shi":  NAYIN_WUXING[sizhu.Shi.Gan+sizhu.Shi.Zhi],
 	}
 
-	yaoHours := []string{"戌亥", "申酉", "午未", "辰巳", "寅卯", "子丑"}
+	yaoHours := YaoHoursFor(guaInfo, hour, gender, month)
 
 	benMing := P_NUM[guaInfo.Shang]
 	if benMing == 0 {
