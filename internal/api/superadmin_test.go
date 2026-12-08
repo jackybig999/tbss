@@ -38,6 +38,8 @@ func newSuperFixture(t *testing.T) *superFixture {
 			role TEXT NOT NULL DEFAULT 'level3' CHECK(role IN ('super','manager','level1','level2','level3')),
 			permissions TEXT DEFAULT '[]', created_by INTEGER, is_active INTEGER DEFAULT 1,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+		CREATE TABLE user (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL);
+		INSERT INTO user(id,username) VALUES (9,'someuser');
 		CREATE TABLE tiangan (id INTEGER PRIMARY KEY, name TEXT);
 		INSERT INTO tiangan(id,name) VALUES (1,'jia');
 		INSERT INTO admin(id,username,email,password_hash,role,is_active) VALUES

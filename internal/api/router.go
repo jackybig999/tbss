@@ -106,6 +106,7 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 			auth.POST("/user/register", HandleUserRegister)
 			auth.POST("/user/login", HandleUserLogin)
 			auth.POST("/admin/login", HandleAdminLogin)
+			auth.POST("/refresh", HandleRefreshToken)
 			auth.GET("/user/profile", AuthMiddleware("user"), HandleUserProfile)
 			auth.GET("/me", HandleAuthMe)
 			auth.POST("/change-password", HandleChangePassword)

@@ -317,3 +317,54 @@ func HandleChangePassword(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "密码修改成功"})
 }
+
+// HandleRefreshToken 滑动会话续期：凭仍有效的令牌换一个新令牌（有效期顺延一个空闲时限）。
+// 过了空闲时限没有续期，令牌自然过期，这里不会再认。续期时回库确认账号仍存在且未停用，
+// 并用库里的最新角色/权限签发，被停用或降权的账号拿不到新令牌。总寿命从登录起不超过 24 小时。
+func HandleRefreshToken(c *gin.Context) {
+	parts := strings.SplitN(c.GetHeader("Authorization"), " ", 2)
+	if len(parts) != 2 || parts[0] != "Bearer" {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "未登录"})
+		return
+	}
+	claims, err := storage.VerifyToken(parts[1])
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "登录已过期，请重新登录"})
+		return
+	}
+
+	role, permissions := claims.Role, claims.Permissions
+	switch claims.Type {
+	case "admin":
+		var active int
+		var dbUsername string
+		err := storage.UserDB.QueryRowContext(c.Request.Context(),
+			`SELECT username, role, COALESCE(permissions, '[]'), COALESCE(is_active, 0) FROM admin WHERE id = ?`, claims.UserId,
+		).Scan(&dbUsername, &role, &permissions, &active)
+		if err != nil || active != 1 || dbUsername != claims.Username {
+			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
+			return
+		}
+	case "user":
+		var dbUsername string
+		err := storage.UserDB.QueryRowContext(c.Request.Context(), `SELECT username FROM user WHERE id = ?`, claims.UserId).Scan(&dbUsername)
+		if err != nil || dbUsername != claims.Username {
+			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
+			return
+		}
+	default:
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "令牌类型无效"})
+		return
+	}
+
+	token, err := storage.RefreshToken(claims, role, permissions)
+	if err != nil {
+		if errors.Is(err, storage.ErrSessionTooOld) {
+			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "登录时间已达上限，请重新登录"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "续期失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"token": token}})
+}

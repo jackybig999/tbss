@@ -1127,11 +1127,14 @@ let authToken = localStorage.getItem('tieban_user_token');
 
 // 无操作自动退出：普通用户 15 分钟，管理员身份 5 分钟。按“最后活动时间戳”判定（存 localStorage，前后台共用），
 // 不依赖单个 setTimeout——标签页被冻结、电脑休眠、刷新或重开页面后仍然有效。
-// 注意：这是前端体验层的退出；令牌本身仍按服务端签发的 24 小时有效期失效。
+// 服务端同样执行空闲失效：令牌有效期=空闲时限+1 分钟余量，有操作时 refreshSession() 续期；总寿命上限 24 小时。
 const ACTIVITY_KEY = 'tieban_last_active';
 const IDLE_CHECK_INTERVAL_MS = 5000;
+const REFRESH_EVERY_MS = 60 * 1000; // 有操作时每分钟向服务端续期一次
 let inactivityTimer = null;
 let lastActivityWrite = 0;
+let lastRefreshAt = Date.now();
+let refreshInFlight = false;
 const USER_IDLE_LIMIT_MS = 15 * 60 * 1000;
 const ADMIN_IDLE_LIMIT_MS = 5 * 60 * 1000;
 function idleLimitMs() {
@@ -1144,21 +1147,63 @@ function markActive(force) {
   if (!force && now - lastActivityWrite < 1000) return; // 节流：mousemove 很密
   lastActivityWrite = now;
   localStorage.setItem(ACTIVITY_KEY, String(now));
+  if (now - lastRefreshAt > REFRESH_EVERY_MS) refreshSession();
+}
+
+// 服务端空闲失效：令牌有效期就是空闲时限（后台 5 分钟 / 用户 15 分钟），有操作时换新令牌顺延。
+// 服务端说令牌已失效（401/403）就立即退出；网络抖动不退出，等下一次再试。
+const TOKEN_KEY = 'tieban_user_token';
+// 多标签页共用 localStorage 里的令牌：别的标签页续期后，这里的内存令牌已过期，必须先同步再用。
+function syncTokenFromStorage() {
+  const stored = localStorage.getItem(TOKEN_KEY);
+  if (authToken && stored && stored !== authToken) authToken = stored;
+}
+window.addEventListener('storage', e => {
+  if (e.key === TOKEN_KEY && e.newValue && authToken) authToken = e.newValue;
+});
+async function refreshSession() {
+  syncTokenFromStorage();
+  if (!authToken || refreshInFlight) return;
+  refreshInFlight = true;
+  const old = authToken;
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: { 'Authorization': `Bearer ${old}` } });
+    if (res.status === 401 || res.status === 403) {
+      // 别的标签页可能已经续期：只有 localStorage 里仍是这个旧令牌时才算真的失效
+      const stored = localStorage.getItem(TOKEN_KEY);
+      if (stored && stored !== old) { authToken = stored; return; }
+      if (authToken === old) expireSession('登录已失效（长时间未操作、账号被停用或登录已满 24 小时），请重新登录');
+      return;
+    }
+    const data = await res.json();
+    if (data.success && data.data && data.data.token) {
+      ['tieban_admin_token', 'tieban_user_token'].forEach(k => {
+        if (localStorage.getItem(k) === old) localStorage.setItem(k, data.data.token);
+      });
+      if (authToken === old) authToken = data.data.token;
+      lastRefreshAt = Date.now();
+    }
+  } catch (e) { /* 网络问题：保留现有令牌，下次活动再续期 */ }
+  finally { refreshInFlight = false; }
 }
 function idleExceeded() {
   const last = Number(localStorage.getItem(ACTIVITY_KEY));
   return !last || Date.now() - last > idleLimitMs();
 }
-function checkIdle() {
-  if (!authToken || !idleExceeded()) return;
+function expireSession(msg) {
   doLogout();
   openAuthModal();
-  alert('由于长时间未操作，已自动退出登录，请重新登录');
+  alert(msg || '由于长时间未操作，已自动退出登录，请重新登录');
+}
+function checkIdle() {
+  if (!authToken || !idleExceeded()) return;
+  expireSession();
 }
 function startIdleWatch() {
   if (!inactivityTimer) inactivityTimer = setInterval(checkIdle, IDLE_CHECK_INTERVAL_MS);
 }
 function resetInactivityTimer() { // 登录成功时调用：记一次活动并开始监视
+  lastRefreshAt = Date.now();
   markActive(true);
   startIdleWatch();
 }
@@ -1438,6 +1483,7 @@ async function checkAuth() {
       }
       onLoginSuccess();
       startIdleWatch();
+      lastRefreshAt = 0; refreshSession(); // 重开页面时令牌可能已用掉一部分有效期，立即续一次
     } else {
       throw new Error('auth failed');
     }

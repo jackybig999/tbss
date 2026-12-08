@@ -29,13 +29,41 @@ type CustomClaims struct {
 	Type        string `json:"type"` // "user" 或 "admin"
 	Role        string `json:"role"` // "super", "admin", "user"
 	Permissions string `json:"permissions,omitempty"`
+	// AuthTime 是本次会话最初登录的 Unix 秒；续期不改它，用来封顶总寿命。旧令牌没有该字段时按 IssuedAt 算。
+	AuthTime int64 `json:"authTime,omitempty"`
 	jwt.RegisteredClaims
 }
 
-// GenerateToken 生成签名 Token
-func GenerateToken(userId int64, username, userType, role, permissions string) (string, error) {
+// 滑动会话：令牌有效期就是“空闲时限”，前端有操作时调用 /auth/refresh 续期；
+// 超过空闲时限没有续期，令牌在服务端就失效（不依赖前端定时器）。总寿命另设上限。
+const (
+	AdminIdleTTL       = 5 * time.Minute
+	UserIdleTTL        = 15 * time.Minute
+	MaxSessionLifetime = 24 * time.Hour
+	// RefreshGrace 是令牌在空闲时限之外多留的余量：前端有操作时每分钟才续期一次，
+	// 令牌从“最后一次续期”起算，不留余量的话服务端会比前端早最多一分钟判定空闲。
+	RefreshGrace = time.Minute
+)
+
+// ErrSessionTooOld 会话从登录起已超过 MaxSessionLifetime，必须重新登录。
+var ErrSessionTooOld = errors.New("session exceeded maximum lifetime")
+
+var nowFunc = time.Now // 测试可替换
+
+func idleTTL(userType string) time.Duration {
+	if userType == "admin" {
+		return AdminIdleTTL
+	}
+	return UserIdleTTL
+}
+
+func signClaims(userId int64, username, userType, role, permissions string, authTime, now time.Time) (string, error) {
 	if len(jwtSecretKey) < 32 {
 		return "", errors.New("JWT secret is not configured")
+	}
+	exp := now.Add(idleTTL(userType) + RefreshGrace)
+	if limit := authTime.Add(MaxSessionLifetime); exp.After(limit) {
+		exp = limit
 	}
 	claims := CustomClaims{
 		UserId:      userId,
@@ -43,13 +71,34 @@ func GenerateToken(userId int64, username, userType, role, permissions string) (
 		Type:        userType,
 		Role:        role,
 		Permissions: permissions,
+		AuthTime:    authTime.Unix(),
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(exp),
+			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString(jwtSecretKey)
+}
+
+// RefreshToken 为仍有效的会话签发新令牌：有效期顺延一个空闲时限，但不超过登录起 24 小时。
+// role / permissions 由调用方从数据库重新读取（账号被停用或改权限后立即生效）。
+func RefreshToken(old *CustomClaims, role, permissions string) (string, error) {
+	now := nowFunc()
+	authTime := time.Unix(old.AuthTime, 0)
+	if old.AuthTime == 0 && old.IssuedAt != nil {
+		authTime = old.IssuedAt.Time
+	}
+	if !now.Before(authTime.Add(MaxSessionLifetime)) {
+		return "", ErrSessionTooOld
+	}
+	return signClaims(old.UserId, old.Username, old.Type, role, permissions, authTime, now)
+}
+
+// GenerateToken 生成签名 Token（新会话：空闲时限后台 5 分钟、用户 15 分钟，外加 1 分钟续期余量；需 /auth/refresh 续期）。
+func GenerateToken(userId int64, username, userType, role, permissions string) (string, error) {
+	now := nowFunc()
+	return signClaims(userId, username, userType, role, permissions, now, now)
 }
 
 // VerifyToken 验证 Token 并提取声明体
