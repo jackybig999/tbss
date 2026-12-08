@@ -1,0 +1,52 @@
+name: release
+
+# 推送形如 v1.2.3 的 tag 时：跑测试、交叉编译 linux/amd64 与 linux/arm64、发布 Release。
+# 发布物：tbss-<tag>-linux-<arch>.tar.gz（二进制 + database/ 规则库与十四表）、SHA256SUMS、install.sh。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: 静态检查与测试（含 13 个经典命例回归）
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: 交叉编译并打包
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            name="tbss-${GITHUB_REF_NAME}-linux-${arch}"
+            mkdir -p "dist/${name}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
+              go build -trimpath -ldflags "-s -w" -o "dist/${name}/tbss" ./cmd/server
+            cp -r database "dist/${name}/database"
+            rm -f "dist/${name}"/database/userdata.db*   # 保险：用户库绝不进发布包
+            cp scripts/install.sh "dist/${name}/install.sh"
+            tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+            rm -rf "dist/${name}"
+          done
+          cp scripts/install.sh dist/install.sh
+          (cd dist && sha256sum ./*.tar.gz install.sh | sed 's# \./# #' > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/SHA256SUMS dist/install.sh \
+            --title "${GITHUB_REF_NAME}" --generate-notes

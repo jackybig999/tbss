@@ -29,6 +29,31 @@ go run ./cmd/server
 
 `JWT_SECRET` 至少需要 32 字节，并须在重启间保持稳定；更换后现有 Token 会失效。只有数据库尚无 `superadmin` 时才需要 `ADMIN_INITIAL_PASSWORD`（至少 6 个字符）；现有管理员密码不会被启动过程重置。若旧数据库使用过内置初始口令，请在对外部署前通过密码修改接口轮换。
 
+## 部署（Linux 服务器一键安装）
+
+发布流程：本地打 tag 并推送，GitHub Actions（`.github/workflows/release.yml`）跑测试、交叉编译 linux/amd64 与 arm64，把二进制、规则库和 `install.sh` 发布到 Releases。
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+服务器上安装或升级（需要 root 与 systemd）：
+
+```sh
+curl -fsSL https://github.com/jackybig999/tbss/releases/latest/download/install.sh | sudo bash
+```
+
+脚本会校验 SHA256、创建 `tbss` 系统用户、生成随机 `JWT_SECRET` 与超级管理员初始密码（只显示一次）、安装 systemd 服务并等待 `/health` 就绪。再次运行即升级：只替换程序、规则库和十四表，`userdata.db` 与 `/etc/tbss/tbss.env` 不动，升级前自动备份用户库到 `/var/lib/tbss/backup/`（保留最近 5 份）。
+
+| 项 | 路径 |
+| --- | --- |
+| 程序 | `/opt/tbss/tbss` |
+| 数据 | `/var/lib/tbss`（`mldata.db`、`liunian_14biao/`、`userdata.db`） |
+| 配置 | `/etc/tbss/tbss.env`（权限 0600） |
+| 服务 | `systemctl status tbss`；日志 `journalctl -u tbss -f` |
+
+卸载：`sudo bash install.sh uninstall`（保留数据）或加 `--purge`（连数据一并删除）。服务是明文 HTTP，对外开放请放在 Caddy / Nginx 的 HTTPS 反向代理之后。私有仓库无法匿名下载，请用 `gh release download` 取包，解压后运行其中的 `install.sh`。
+
 ## 测试
 
 ```sh
