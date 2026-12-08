@@ -156,9 +156,16 @@ type DayunResult struct {
 	Years   []FullYearItem `json:"years"`
 }
 
-// ListDaYun 计算八字大运排盘
+// ListDaYun 计算八字大运排盘（两套时间相同：钟表时间即北京时间，古籍命例与旧接口的口径）。
 func ListDaYun(year, month, day, hour, minute int, gender string) []DaYunRow {
-	solar := calendar.NewSolar(year, month, day, hour, minute, 0)
+	return ListDaYunAt(MomentFromClock(year, month, day, hour, minute), gender)
+}
+
+// ListDaYunAt 大运的顺逆（年干阴阳）、起运的节令与岁数、各步干支都取决于出生的绝对时刻与节气交接时刻，
+// 所以只用 BirthMoment 的 Jieqi*（北京时间的绝对时刻），不用真太阳时——否则出生地与北京时间落在节气两侧时，
+// 大运会按错误的年柱、月柱推排。
+func ListDaYunAt(bm BirthMoment, gender string) []DaYunRow {
+	solar := calendar.NewSolar(bm.JieqiYear, bm.JieqiMonth, bm.JieqiDay, bm.JieqiHour, bm.JieqiMinute, bm.JieqiSecond)
 	lunar := solar.GetLunar()
 	eightChar := lunar.GetEightChar()
 	genderInt := 1
@@ -189,10 +196,16 @@ func ListDaYun(year, month, day, hour, minute int, gender string) []DaYunRow {
 
 // DayunTiaowen 计算张椿来大运流年取数全表
 func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string, age int) DayunResult {
+	return DayunTiaowenAt(sizhu, MomentFromClock(year, month, day, hour, minute), gender, age)
+}
+
+// DayunTiaowenAt 同 DayunTiaowen，但大运按出生的绝对时刻推排（见 ListDaYunAt）。
+func DayunTiaowenAt(sizhu SiZhu, bm BirthMoment, gender string, age int) DayunResult {
+	year := bm.Year
 	if gender != "女" {
 		gender = "男"
 	}
-	list := ListDaYun(year, month, day, hour, minute, gender)
+	list := ListDaYunAt(bm, gender)
 	rows := make([]DaYunRow, len(list))
 	for i, dy := range list {
 		g, z := SplitGz(dy.GanZhi)

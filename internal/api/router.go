@@ -192,7 +192,8 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 
 	if hasDisk || embedFS != nil {
 		serveFile := func(c *gin.Context, filename string, isHTML bool) {
-			if isHTML {
+			// HTML 与脚本都不能被浏览器长期缓存：脚本是前端逻辑本身，缓存一天会让升级后新旧页面混用。
+			if isHTML || strings.HasSuffix(strings.ToLower(filename), ".js") {
 				c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 			} else {
 				c.Header("Cache-Control", "public, max-age=86400")

@@ -41,8 +41,36 @@ type SolarTimeResult struct {
 		Hour   int `json:"hour"`
 		Minute int `json:"minute"`
 	} `json:"effective"` // 实际用于排盘的日期与时分
-	Notes []string `json:"notes,omitempty"`
+	// Instant 是出生的绝对时刻，以北京时间表示（节气表的时间基准）；年柱、月柱按它判定节气交接。
+	Instant struct {
+		Year   int `json:"year"`
+		Month  int `json:"month"`
+		Day    int `json:"day"`
+		Hour   int `json:"hour"`
+		Minute int `json:"minute"`
+		Second int `json:"second"`
+	} `json:"instant"`
+	InstantText string   `json:"instantText"` // 如 2023-11-03 22:50:00
+	Notes       []string `json:"notes,omitempty"`
 }
+
+// Moment 转成排盘用的 BirthMoment（日、时柱用真太阳时，年、月柱用绝对时刻）。
+func (r SolarTimeResult) Moment() BirthMoment {
+	return BirthMoment{
+		Year: r.Effective.Year, Month: r.Effective.Month, Day: r.Effective.Day, Hour: r.Effective.Hour, Minute: r.Effective.Minute,
+		JieqiYear: r.Instant.Year, JieqiMonth: r.Instant.Month, JieqiDay: r.Instant.Day,
+		JieqiHour: r.Instant.Hour, JieqiMinute: r.Instant.Minute, JieqiSecond: r.Instant.Second,
+	}
+}
+
+func (r *SolarTimeResult) setInstant(y, m, d, h, mi, s int) {
+	r.Instant.Year, r.Instant.Month, r.Instant.Day = y, m, d
+	r.Instant.Hour, r.Instant.Minute, r.Instant.Second = h, mi, s
+	r.InstantText = fmt.Sprintf("%04d-%02d-%02d %02d:%02d:%02d", y, m, d, h, mi, s)
+}
+
+// 节气表以北京时间（UTC+8，不含夏令时）为基准。
+const beijingOffsetSec = 8 * 3600
 
 const unixJD = 2440587.5 // Unix 纪元的儒略日
 
@@ -185,6 +213,10 @@ func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
 	solarSec := utcSec + in.Longitude*240 + eot
 	sy, sm, sd, sh, smin, ss := jdSecToCivil(solarSec)
 
+	// 绝对时刻 → 北京时间，供节气交接判定
+	by, bmo, bd, bh, bmi, bs := jdSecToCivil(utcSec + beijingOffsetSec)
+	r.setInstant(by, bmo, bd, bh, bmi, bs)
+
 	r.Applied = true
 	r.Clock = fmt.Sprintf("%04d-%02d-%02d %02d:%02d", in.Year, in.Month, in.Day, in.Hour, in.Minute)
 	r.Timezone = in.Timezone
@@ -245,6 +277,7 @@ func NoCorrection(year, month, day, hour, minute int) SolarTimeResult {
 	}
 	r.Effective.Year, r.Effective.Month, r.Effective.Day = ey, em, ed
 	r.Effective.Hour, r.Effective.Minute = eh, minute
+	r.setInstant(year, month, day, hour, minute, 0) // 无出生地时没有绝对时刻的概念：钟表时间即北京时间
 	r.Notes = append(r.Notes, "未做真太阳时修正，按所填时间直接排盘")
 	return r
 }

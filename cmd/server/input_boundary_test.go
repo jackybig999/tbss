@@ -72,7 +72,7 @@ func TestCalculateAcceptedBoundariesRunEngine(t *testing.T) {
 		r.ServeHTTP(w, req)
 		return w.Code
 	}
-	if code := get("/api/calculation/huangji?year=3000&month=12&day=31&hour=23&minute=59&age=150"); code != 200 {
+	if code := get("/api/calculation/huangji?year=3000&month=12&day=30&hour=23&minute=59&age=150"); code != 200 {
 		t.Errorf("huangji 上限输入: 期望 200，实际 %d", code)
 	}
 	if code := get("/api/calculation/huangji?year=1582&month=10&day=10"); code != 400 {

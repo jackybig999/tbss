@@ -71,7 +71,45 @@ func IsYangGan(gan string) bool {
 	return false
 }
 
-// GetSiZhu 根据公历起四柱干支与农历
+// BirthMoment 是排盘用的出生时刻，分两套时间（各有各的用途，不能混用）：
+//   - Year…Minute：真太阳时（已按“≥23 时算第二天子时”进位），用于日柱、时柱、农历日期，以及起卦、元堂等后续排盘；
+//   - Jieqi*：出生的绝对时刻，以北京时间表示（节气表的时间基准），用于年柱（立春）、月柱（节令）的交接判定。
+type BirthMoment struct {
+	Year, Month, Day, Hour, Minute                                       int
+	JieqiYear, JieqiMonth, JieqiDay, JieqiHour, JieqiMinute, JieqiSecond int
+}
+
+// MomentFromClock 两套时间相同（不做任何换算）：旧接口与古籍命例的口径。
+func MomentFromClock(year, month, day, hour, minute int) BirthMoment {
+	return BirthMoment{
+		Year: year, Month: month, Day: day, Hour: hour, Minute: minute,
+		JieqiYear: year, JieqiMonth: month, JieqiDay: day, JieqiHour: hour, JieqiMinute: minute,
+	}
+}
+
+// GetSiZhuAt 年、月柱按节气交接的绝对时刻（Jieqi*）判定，日、时柱按真太阳时（Year…Minute）。
+// 返回的两个 Lunar：前者对应真太阳时（农历日期显示），后者对应绝对时刻（节气表、冬夏至判断）。
+func GetSiZhuAt(m BirthMoment) (SiZhu, *calendar.Lunar, *calendar.Lunar) {
+	lunarDay := calendar.NewSolar(m.Year, m.Month, m.Day, m.Hour, m.Minute, 0).GetLunar()
+	lunarJie := calendar.NewSolar(m.JieqiYear, m.JieqiMonth, m.JieqiDay, m.JieqiHour, m.JieqiMinute, m.JieqiSecond).GetLunar()
+	split := func(gz string) Pillar {
+		runes := []rune(gz)
+		if len(runes) >= 2 {
+			return Pillar{Gan: string(runes[0]), Zhi: string(runes[1])}
+		}
+		return Pillar{}
+	}
+	return SiZhu{
+		// lunar-go 的 GetYearInGanZhiByLiChun / GetMonthInGanZhi 只比较“日期”（节气当天 0 点起就换），
+		// Exact 版本才比较到秒。按节气交接的时刻判定必须用 Exact。
+		Nian: split(lunarJie.GetYearInGanZhiExact()),
+		Yue:  split(lunarJie.GetMonthInGanZhiExact()),
+		Ri:   split(lunarDay.GetDayInGanZhi()),
+		Shi:  split(lunarDay.GetTimeInGanZhi()),
+	}, lunarDay, lunarJie
+}
+
+// GetSiZhu 根据公历起四柱干支与农历（按日期比较节气，旧口径；排盘主流程已改用 GetSiZhuAt）。
 func GetSiZhu(year, month, day, hour, minute int) (SiZhu, *calendar.Lunar) {
 	solar := calendar.NewSolar(year, month, day, hour, minute, 0)
 	lunar := solar.GetLunar()

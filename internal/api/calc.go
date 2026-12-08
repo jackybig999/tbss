@@ -20,11 +20,7 @@ import (
 )
 
 type CalcRequest struct {
-	Year         int    `json:"year"`
-	Month        int    `json:"month"`
-	Day          int    `json:"day"`
-	Hour         int    `json:"hour"`
-	Minute       int    `json:"minute"`
+	BirthInput          // 出生时间与出生地（所有排盘类接口共用，见 birth.go）
 	Gender       string `json:"gender"`
 	Age          int    `json:"age"`
 	BenMing      int    `json:"benMing"`
@@ -48,23 +44,15 @@ type CalcRequest struct {
 	DaughtersN   *int   `json:"daughters_n"`
 	ChildCount   *int   `json:"child_count"`
 
-	// 出生地：用 placeId（出生地表里的 id）或 longitude+timezone 指定后，按真太阳时排盘；
-	// 都不给（或 placeId 为 "none"）则按所填钟表时间直接排盘。
-	PlaceID   string   `json:"placeId"`
-	Longitude *float64 `json:"longitude"`
-	Timezone  string   `json:"timezone"`
-
-	// Solar 是换算结果（由 resolveBirthTime 填写）；此时 Year…Minute 已被替换为实际排盘用的日期时分。
-	Solar *engine.SolarTimeResult `json:"-"`
+	// 以下两项由 resolveBirthTime 填写：换算过程，以及排盘用的出生时刻（Year…Minute 已被替换为真太阳时）。
+	Solar  *engine.SolarTimeResult `json:"-"`
+	Moment engine.BirthMoment      `json:"-"`
 }
 
 func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	var req CalcRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return nil, fmt.Errorf("请求格式错误: %w", err)
-	}
-	if err := validateBirthInput(req.Year, req.Month, req.Day, req.Hour, req.Minute); err != nil {
-		return nil, err
 	}
 	if err := validateAge(req.Age); err != nil {
 		return nil, err
@@ -78,45 +66,16 @@ func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	return &req, nil
 }
 
-// resolveBirthTime 把钟表时间换算为真太阳时（有出生地时），并按“真太阳时 ≥ 23:00 算第二天子时”
-// 把 Year…Minute 改写成实际排盘用的日期时分，换算过程保存在 req.Solar 里供前端标注。
+// resolveBirthTime 用统一入口 BirthInput.Resolve 换算出生时间，把结果写回请求：
+// Year…Minute 改为真太阳时，Moment 供排盘使用，Solar 供前端标注换算过程。
 func resolveBirthTime(req *CalcRequest) error {
-	var res engine.SolarTimeResult
-	switch {
-	case req.PlaceID != "" && req.PlaceID != "none":
-		p, ok := engine.FindPlace(req.PlaceID)
-		if !ok {
-			return fmt.Errorf("未知的出生地 %q", req.PlaceID)
-		}
-		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: req.Year, Month: req.Month, Day: req.Day, Hour: req.Hour, Minute: req.Minute, Longitude: p.Lon, Timezone: p.TZ})
-		if err != nil {
-			return err
-		}
-		r.PlaceName = p.Name
-		res = r
-	case req.Longitude != nil:
-		tz := req.Timezone
-		if tz == "" {
-			tz = "Asia/Shanghai"
-		}
-		if !engine.IsAllowedTimezone(tz) {
-			return fmt.Errorf("不支持的时区 %q", tz)
-		}
-		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: req.Year, Month: req.Month, Day: req.Day, Hour: req.Hour, Minute: req.Minute, Longitude: *req.Longitude, Timezone: tz})
-		if err != nil {
-			return err
-		}
-		r.PlaceName = "手动输入经度"
-		res = r
-	default:
-		res = engine.NoCorrection(req.Year, req.Month, req.Day, req.Hour, req.Minute)
+	b, err := req.BirthInput.Resolve()
+	if err != nil {
+		return err
 	}
-	e := res.Effective
-	if err := validateBirthInput(e.Year, e.Month, e.Day, e.Hour, e.Minute); err != nil {
-		return fmt.Errorf("换算后的排盘时间无效: %w", err)
-	}
-	req.Year, req.Month, req.Day, req.Hour, req.Minute = e.Year, e.Month, e.Day, e.Hour, e.Minute
-	req.Solar = &res
+	req.Solar = &b.Solar
+	req.Moment = b.Moment
+	req.Year, req.Month, req.Day, req.Hour, req.Minute = b.Moment.Year, b.Moment.Month, b.Moment.Day, b.Moment.Hour, b.Moment.Minute
 	return nil
 }
 
@@ -282,7 +241,7 @@ func HandleCalculationResult(c *gin.Context) {
 		return
 	}
 
-	calcResult := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
+	calcResult := engine.CalculateFullAt(req.Moment, req.Gender)
 	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
 	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
 	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
@@ -312,6 +271,7 @@ func HandleCalculationResult(c *gin.Context) {
 		Age:         req.Age,
 		BenMing:     req.BenMing,
 		ZhiYun:      calcResult.ZhiYun,
+		Moment:      &req.Moment,
 		InputYear:   req.Year,
 		InputMonth:  req.Month,
 		InputDay:    req.Day,
@@ -455,20 +415,25 @@ func HandleCalculationFull(c *gin.Context) {
 }
 
 func HandleHuangJi(c *gin.Context) {
-	y, _ := strconv.Atoi(c.Query("year"))
-	m, _ := strconv.Atoi(c.Query("month"))
-	d, _ := strconv.Atoi(c.Query("day"))
-	h, _ := strconv.Atoi(c.Query("hour"))
-	mm, _ := strconv.Atoi(c.Query("minute"))
+	in := BirthInput{PlaceID: c.Query("placeId"), Timezone: c.Query("timezone")}
+	in.Year, _ = strconv.Atoi(c.Query("year"))
+	in.Month, _ = strconv.Atoi(c.Query("month"))
+	in.Day, _ = strconv.Atoi(c.Query("day"))
+	in.Hour, _ = strconv.Atoi(c.Query("hour"))
+	in.Minute, _ = strconv.Atoi(c.Query("minute"))
+	if v := c.Query("longitude"); v != "" {
+		lon, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "经度必须是数字"})
+			return
+		}
+		in.Longitude = &lon
+	}
 	gender := c.DefaultQuery("gender", "男")
 	age, _ := strconv.Atoi(c.DefaultQuery("age", "0"))
 
-	if y < 1000 || m < 1 || d < 1 {
+	if in.Year < 1000 || in.Month < 1 || in.Day < 1 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少公历年月日参数"})
-		return
-	}
-	if err := validateBirthInput(y, m, d, h, mm); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}
 	if err := validateAge(age); err != nil {
@@ -479,23 +444,26 @@ func HandleHuangJi(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "性别必须是 男 或 女"})
 		return
 	}
-	calc := engine.CalculateFull(y, m, d, h, mm, gender)
+	b, err := in.Resolve()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	calc := engine.CalculateFullAt(b.Moment, gender)
 	res := engine.CalculateHuangJi(calc.Sizhu, age)
 	c.JSON(http.StatusOK, res)
 }
 
 type CalibrateReq struct {
-	Year         int    `json:"year"`
-	Month        int    `json:"month"`
-	Day          int    `json:"day"`
-	Hour         int    `json:"hour"`
-	Minute       int    `json:"minute"`
+	BirthInput          // 出生时间与出生地（与排盘接口同一入口，见 birth.go）
 	Gender       string `json:"gender"`
 	FatherZodiac string `json:"fatherZodiac"`
 	MotherZodiac string `json:"motherZodiac"`
 	SpouseZodiac string `json:"spouseZodiac"`
 	Siblings     *int   `json:"siblings"`
-	BirthTime    *struct {
+	// BirthTime 是旧版请求格式：整段出生时间放在子对象里。只在顶层年份为空时整体采用，
+	// 不再按字段逐个判断“是否为 0”（0 点、0 分是合法值，不能当成缺失）。
+	BirthTime *struct {
 		Year   int `json:"year"`
 		Month  int `json:"month"`
 		Day    int `json:"day"`
@@ -513,22 +481,9 @@ func HandleCalibrate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}
-	if req.BirthTime != nil {
-		if req.Year == 0 {
-			req.Year = req.BirthTime.Year
-		}
-		if req.Month == 0 {
-			req.Month = req.BirthTime.Month
-		}
-		if req.Day == 0 {
-			req.Day = req.BirthTime.Day
-		}
-		if req.Hour == 0 {
-			req.Hour = req.BirthTime.Hour
-		}
-		if req.Minute == 0 {
-			req.Minute = req.BirthTime.Minute
-		}
+	if req.Year == 0 && req.BirthTime != nil {
+		req.Year, req.Month, req.Day = req.BirthTime.Year, req.BirthTime.Month, req.BirthTime.Day
+		req.Hour, req.Minute = req.BirthTime.Hour, req.BirthTime.Minute
 	}
 	if req.Gender == "" {
 		req.Gender = "男"
@@ -537,15 +492,17 @@ func HandleCalibrate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少出生时间"})
 		return
 	}
-	if err := validateBirthInput(req.Year, req.Month, req.Day, req.Hour, req.Minute); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
-		return
-	}
 	if req.Gender != "男" && req.Gender != "女" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "性别必须是 男 或 女"})
 		return
 	}
-	calc := engine.CalculateFull(req.Year, req.Month, req.Day, req.Hour, req.Minute, req.Gender)
+	birth, err := req.BirthInput.Resolve()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	clock := req.BirthInput // 用户填写的钟表时间与出生地，考刻记录按它保存
+	calc := engine.CalculateFullAt(birth.Moment, req.Gender)
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
@@ -562,11 +519,13 @@ func HandleCalibrate(c *gin.Context) {
 		}
 	}
 	ptJson, _ := json.Marshal(map[string]any{
-		"year":   req.Year,
-		"month":  req.Month,
-		"day":    req.Day,
-		"hour":   req.Hour,
-		"minute": req.Minute,
+		"year":      clock.Year,
+		"month":     clock.Month,
+		"day":       clock.Day,
+		"hour":      clock.Hour,
+		"minute":    clock.Minute,
+		"placeId":   clock.PlaceID,
+		"solarTime": birth.Solar.SolarTime, // 换算出的真太阳时（无出生地时等于钟表时间）
 	})
 	adjVal := 0.0
 	if a, ok := res.AdjustValue.(float64); ok {
@@ -588,7 +547,13 @@ func HandleCalibrate(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	c.JSON(http.StatusOK, calibrateResponse{CalibrateResult: res, SolarTime: birth.Solar})
+}
+
+// calibrateResponse 在考刻结果之外带上真太阳时换算过程，前端用同一张卡片标注（与排盘页一致）。
+type calibrateResponse struct {
+	engine.CalibrateResult
+	SolarTime engine.SolarTimeResult `json:"solarTime"`
 }
 
 func HandleKunjiTables(c *gin.Context) {

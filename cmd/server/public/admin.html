@@ -1255,100 +1255,21 @@ body {
 <!-- 隐藏的 authBar（供JS状态更新，避免null错误） -->
 <div class="auth-bar" id="authBar" style="display:none;"></div>
 
+<script src="/js/common.js"></script>
+<script>
+window.SESSION_CONFIG = { tokenKey: 'tieban_admin_token', reopenAuthAfterExpire: false, idleLimitMs: () => 5 * 60 * 1000 };
+window.BIRTH_CONFIG = { placeId: 'adminPlace', dateId: 'adminBirthDate', allowNone: true };
+</script>
+<script src="/js/session.js"></script>
+<script src="/js/birth.js"></script>
 <script>
 // ================= 配置 =================
-const API_BASE = '/api';
 let dbConnected = false;
 let cachedRules = {};
 let currentUser = null;
 localStorage.removeItem('tieban_token'); // 清除旧版共享token
 let authToken = localStorage.getItem('tieban_admin_token');
 
-// 无操作自动退出：后台 5 分钟。按“最后活动时间戳”判定（存 localStorage，前后台共用），
-// 不依赖单个 setTimeout——标签页被冻结、电脑休眠、刷新或重开页面后仍然有效。
-// 服务端同样执行空闲失效：令牌有效期=空闲时限+1 分钟余量，有操作时 refreshSession() 续期；总寿命上限 24 小时。
-const ACTIVITY_KEY = 'tieban_last_active';
-const IDLE_CHECK_INTERVAL_MS = 5000;
-const REFRESH_EVERY_MS = 60 * 1000; // 有操作时每分钟向服务端续期一次
-let inactivityTimer = null;
-let lastActivityWrite = 0;
-let lastRefreshAt = Date.now();
-let refreshInFlight = false;
-const ADMIN_IDLE_LIMIT_MS = 5 * 60 * 1000;
-function idleLimitMs() { return ADMIN_IDLE_LIMIT_MS; }
-function markActive(force) {
-  if (!authToken) return;
-  const now = Date.now();
-  if (!force && now - lastActivityWrite < 1000) return; // 节流：mousemove 很密
-  lastActivityWrite = now;
-  localStorage.setItem(ACTIVITY_KEY, String(now));
-  if (now - lastRefreshAt > REFRESH_EVERY_MS) refreshSession();
-}
-
-// 服务端空闲失效：令牌有效期就是空闲时限（后台 5 分钟 / 用户 15 分钟），有操作时换新令牌顺延。
-// 服务端说令牌已失效（401/403）就立即退出；网络抖动不退出，等下一次再试。
-const TOKEN_KEY = 'tieban_admin_token';
-// 多标签页共用 localStorage 里的令牌：别的标签页续期后，这里的内存令牌已过期，必须先同步再用。
-function syncTokenFromStorage() {
-  const stored = localStorage.getItem(TOKEN_KEY);
-  if (authToken && stored && stored !== authToken) authToken = stored;
-}
-window.addEventListener('storage', e => {
-  if (e.key === TOKEN_KEY && e.newValue && authToken) authToken = e.newValue;
-});
-async function refreshSession() {
-  syncTokenFromStorage();
-  if (!authToken || refreshInFlight) return;
-  refreshInFlight = true;
-  const old = authToken;
-  try {
-    const res = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: { 'Authorization': `Bearer ${old}` } });
-    if (res.status === 401 || res.status === 403) {
-      // 别的标签页可能已经续期：只有 localStorage 里仍是这个旧令牌时才算真的失效
-      const stored = localStorage.getItem(TOKEN_KEY);
-      if (stored && stored !== old) { authToken = stored; return; }
-      if (authToken === old) expireSession('登录已失效（长时间未操作、账号被停用或登录已满 24 小时），请重新登录');
-      return;
-    }
-    const data = await res.json();
-    if (data.success && data.data && data.data.token) {
-      ['tieban_admin_token', 'tieban_user_token'].forEach(k => {
-        if (localStorage.getItem(k) === old) localStorage.setItem(k, data.data.token);
-      });
-      if (authToken === old) authToken = data.data.token;
-      lastRefreshAt = Date.now();
-    }
-  } catch (e) { /* 网络问题：保留现有令牌，下次活动再续期 */ }
-  finally { refreshInFlight = false; }
-}
-function idleExceeded() {
-  const last = Number(localStorage.getItem(ACTIVITY_KEY));
-  return !last || Date.now() - last > idleLimitMs();
-}
-function expireSession(msg) {
-  doLogout();
-  alert(msg || '由于长时间未操作，已自动退出登录，请重新登录');
-}
-function checkIdle() {
-  if (!authToken || !idleExceeded()) return;
-  expireSession();
-}
-function startIdleWatch() {
-  if (!inactivityTimer) inactivityTimer = setInterval(checkIdle, IDLE_CHECK_INTERVAL_MS);
-}
-function resetInactivityTimer() { // 登录成功时调用：记一次活动并开始监视
-  lastRefreshAt = Date.now();
-  markActive(true);
-  startIdleWatch();
-}
-function stopInactivityTimer() {
-  if (inactivityTimer) clearInterval(inactivityTimer);
-  inactivityTimer = null;
-  localStorage.removeItem(ACTIVITY_KEY);
-}
-['click', 'mousemove', 'keydown', 'scroll', 'touchstart'].forEach(evt => {
-  document.addEventListener(evt, () => markActive(false), true);
-});
 
 // 预加载测算相关规则（排卦、元堂）
 (async function preloadCalcRules() {
@@ -1442,57 +1363,6 @@ function doLogout() {
   openAuthModal();
 }
 
-function openChangePasswordModal() {
-  document.getElementById('changePasswordOverlay').classList.remove('hidden');
-  document.getElementById('cpError').textContent = '';
-  document.getElementById('cpOldPassword').value = '';
-  document.getElementById('cpNewPassword').value = '';
-  document.getElementById('cpConfirmPassword').value = '';
-}
-
-function closeChangePasswordModal() {
-  document.getElementById('changePasswordOverlay').classList.add('hidden');
-}
-
-async function doChangePassword() {
-  const oldPassword = document.getElementById('cpOldPassword').value;
-  const newPassword = document.getElementById('cpNewPassword').value;
-  const confirmPassword = document.getElementById('cpConfirmPassword').value;
-  const errorEl = document.getElementById('cpError');
-
-  if (newPassword.length < 6) {
-    errorEl.textContent = '新密码长度至少6位';
-    return;
-  }
-  if (newPassword !== confirmPassword) {
-    errorEl.textContent = '两次输入的新密码不一致';
-    return;
-  }
-
-  errorEl.textContent = '修改中...';
-  try {
-    const res = await fetch(`${API_BASE}/auth/change-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() }, // 不用 apiFetch：旧密码错误返回 401，会被它当成登录过期而强制登出
-      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
-    });
-    const data = await res.json();
-    if (res.status === 403) {
-      errorEl.textContent = '登录已过期，请重新登录后再改密码';
-      return;
-    }
-    if (!data.success) {
-      errorEl.textContent = data.error;
-      return;
-    }
-    errorEl.textContent = '';
-    alert('密码修改成功，请重新登录');
-    closeChangePasswordModal();
-    doLogout();
-  } catch (e) {
-    errorEl.textContent = '修改失败: ' + e.message;
-  }
-}
 
 function onLoginSuccess() {
   updateAuthBar();
@@ -1606,19 +1476,6 @@ const TIAOWEN = {
 
 // ================= API 调用 =================
 
-function authHeaders() {
-  return authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
-}
-
-async function apiFetch(url, options = {}) {
-  options.headers = { ...authHeaders(), ...(options.headers || {}) };
-  const res = await fetch(url, options);
-  if (res.status === 401 || res.status === 403) {
-    doLogout();
-    throw new Error('登录已过期，请重新登录');
-  }
-  return res;
-}
 
 async function loadRule(key) {
   const display = document.getElementById('resultPanel');
@@ -1735,123 +1592,8 @@ function loadClassicCase(key) {
   adminCalculate();
 }
 
-// ================= 出生地 / 真太阳时 / 闰月提示（数据与换算都在后端，这里只负责显示） =================
-
-const PLACE_ID = 'adminPlace';       // 出生地下拉框 id
-const DATE_ID = 'adminBirthDate';         // 出生日期输入框 id
-const ALLOW_NO_CORRECTION = true; // 是否提供“不修正”选项（后台对照古籍命例用）
-
-async function loadPlaces() {
-  const sel = document.getElementById(PLACE_ID);
-  if (!sel) return;
-  let data;
-  try {
-    const res = await fetch(`${API_BASE}/calendar/places`);
-    data = (await res.json()).data;
-  } catch (e) {
-    sel.innerHTML = '<option value="">出生地列表加载失败，请刷新页面</option>';
-    return;
-  }
-  let html = '<option value="">请选择出生地（真太阳时必需）…</option>';
-  if (ALLOW_NO_CORRECTION) html += '<option value="none">不修正（按所填时间直接排盘，仅用于对照古籍命例）</option>';
-  const groups = {};
-  data.places.forEach(p => { (groups[p.region] = groups[p.region] || []).push(p); });
-  Object.keys(groups).forEach(r => {
-    html += `<optgroup label="${esc(r)}">` + groups[r].map(p => `<option value="${esc(p.id)}">${esc(p.name)}（${lonText(p.lon)}）</option>`).join('') + '</optgroup>';
-  });
-  html += '<option value="manual">手动输入经度…</option>';
-  sel.innerHTML = html;
-  const tz = document.getElementById(PLACE_ID + 'Tz');
-  if (tz) tz.innerHTML = data.timezones.map(z => `<option value="${esc(z)}">${esc(z)}</option>`).join('');
-  if (ALLOW_NO_CORRECTION) sel.value = 'none';
-  onPlaceChange();
-}
-
-function setPlaceNone() {
-  const sel = document.getElementById(PLACE_ID);
-  if (sel && ALLOW_NO_CORRECTION) { sel.value = 'none'; onPlaceChange(); }
-}
-
-function onPlaceChange() {
-  const sel = document.getElementById(PLACE_ID);
-  const manual = document.getElementById(PLACE_ID + 'Manual');
-  if (sel && manual) manual.style.display = sel.value === 'manual' ? 'block' : 'none';
-}
-
-// 返回提交给后端的出生地字段；没选或输入不合法时抛出提示文字
-function getPlacePayload() {
-  const v = document.getElementById(PLACE_ID).value;
-  if (!v) throw new Error('请选择出生地：真太阳时需要出生地经度，未选择不能排盘');
-  if (v === 'manual') {
-    const lon = parseFloat(document.getElementById(PLACE_ID + 'Lon').value);
-    if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw new Error('经度应在 -180 到 180 之间（东经为正，西经为负）');
-    return { longitude: lon, timezone: document.getElementById(PLACE_ID + 'Tz').value };
-  }
-  return { placeId: v };
-}
-
-let calHintSeq = 0;
-async function updateCalHint() {
-  const box = document.getElementById(PLACE_ID + 'CalHint');
-  const dateStr = (document.getElementById(DATE_ID) || {}).value;
-  if (!box) return;
-  if (!dateStr) { box.innerHTML = ''; return; }
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const seq = ++calHintSeq;
-  try {
-    const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
-    const j = await res.json();
-    if (seq !== calHintSeq) return; // 已有更新的请求
-    if (!j.success) { box.textContent = j.error || ''; return; }
-    const h = j.data;
-    const leaps = [h.yearLeap, h.date.yearLeap].filter((l, i, a) => l.month > 0 && a.findIndex(x => x.lunarYear === l.lunarYear) === i);
-    const badges = leaps.map(l => `<span style="display:inline-block;padding:1px 8px;margin-right:6px;background:#8b0000;color:#fff;border-radius:10px;font-weight:700;">${esc(l.ganZhi)}年${esc(l.text)}</span>`).join('');
-    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>`;
-  } catch (e) { if (seq === calHintSeq) box.textContent = ''; }
-}
-
-function lonText(lon) { return lon >= 0 ? `东经 ${lon}°` : `西经 ${-lon}°`; }
-function fmtDeltaSec(sec) {
-  const s = Math.round(sec), a = Math.abs(s);
-  return (s < 0 ? '−' : '+') + Math.floor(a / 60) + '分' + String(a % 60).padStart(2, '0') + '秒';
-}
-function fmtUtcOffset(min) {
-  const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
-  return 'UTC' + (min < 0 ? '−' : '+') + h + (m ? ':' + String(m).padStart(2, '0') : '');
-}
-
-// 真太阳时核定卡片：把换算的每一步都列出来，便于核对
-function solarTimeCardHTML(st) {
-  if (!st) return '';
-  const eff = st.effective || {};
-  const effStr = `${eff.year}-${String(eff.month).padStart(2, '0')}-${String(eff.day).padStart(2, '0')} ${String(eff.hour).padStart(2, '0')}:${String(eff.minute).padStart(2, '0')}`;
-  const notes = (st.notes || []).map(n => `<div>· ${esc(n)}</div>`).join('');
-  if (!st.applied) {
-    return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #b8860b;background:#fff8e6;border-radius:8px;font-size:0.9em;">
-      <strong style="color:#8b0000;">⚠ 未做真太阳时修正</strong>：按所填钟表时间 ${esc(st.clock)} 直接排盘（排盘采用 ${esc(effStr)}${st.rolledToNextDay ? '，23 时起算第二天子时，已进位' : ''}）。${notes}</div>`;
-  }
-  const row = (k, v) => `<tr><td style="padding:3px 10px 3px 0;color:#666;white-space:nowrap;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
-  const dst = st.dstMin ? row('夏令时修正', `${fmtDeltaSec(st.dstCorrectionSec)}（当时实行夏令时 +${st.dstMin} 分钟）`) : '';
-  return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #2d6a2e;background:#f4f9f4;border-radius:8px;font-size:0.9em;">
-    <div style="margin-bottom:6px;"><span style="display:inline-block;padding:1px 10px;background:#2d6a2e;color:#fff;border-radius:10px;font-weight:700;">真太阳时</span>
-      <strong style="margin-left:8px;">${esc(st.solarTime)}</strong>
-      <span style="margin-left:8px;color:#555;">（${esc(st.placeName)}，${lonText(st.longitude)}）</span></div>
-    <table style="border-collapse:collapse;">
-      ${row('钟表时间', `${esc(st.clock)}　${esc(st.timezone)}，${fmtUtcOffset(st.utcOffsetMin)}`)}
-      ${row('经度修正', `(${st.longitude}° − 标准经线 ${st.stdMeridian}°) × 4 分/度 = ${fmtDeltaSec(st.lonCorrectionSec)}`)}
-      ${dst}
-      ${row('均时差', `${fmtDeltaSec(st.equationOfTimeSec)}（视太阳时 − 平太阳时）`)}
-      ${row('合计', `${fmtDeltaSec(st.totalSec)} ➔ 真太阳时 ${esc(st.solarTime)}`)}
-      ${row('排盘采用', `<strong style="color:#8b0000;">${esc(effStr)}</strong>${st.rolledToNextDay ? '　<span style="color:#8b0000;font-weight:700;">真太阳时已过 23:00，按第二天子时进位</span>' : ''}`)}
-    </table>
-    ${notes ? `<div style="margin-top:4px;color:#8b4500;">${notes}</div>` : ''}
-    <div style="margin-top:6px;color:#777;font-size:0.85em;">依据：真太阳时 = UTC + 经度×4 分/度 + 均时差；均时差用 NOAA 算法（误差约数秒）；时区与夏令时取自 IANA 时区库；城市经度为公开地理坐标（约 0.01°），需要更精确可手动输入经度；真太阳时 ≥ 23:00 起算第二天子时。</div>
-  </div>`;
-}
-
-// 页面初始化：加载出生地列表并显示当前日期的闰月提示（放在常量定义之后）
-window.placesReady = loadPlaces();
-updateCalHint();
+// 页面初始化：出生地列表与闰月提示（逻辑见 js/birth.js）
+window.placesReady = initBirth();
 
 async function adminCalculate() {
   const dateStr = document.getElementById('adminBirthDate').value;
@@ -2989,9 +2731,6 @@ function showDbRowDetail(id) {
 }
 
 // HTML 转义（含引号）：接口返回的文本一律先转义再拼进页面；属性或内联事件里用 jsArg
-function esc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
 function escapeHtml(text) { return esc(text); }
 // 放进 onclick="..." 的 JS 字符串参数：先 JSON 字面量化，再做 HTML 转义
 function jsArg(v) { return esc(JSON.stringify(String(v == null ? '' : v))); }

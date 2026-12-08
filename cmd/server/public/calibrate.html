@@ -24,11 +24,21 @@
     <p>与皇极分家。六亲走坤集，不拿附录P号去对坤集号。</p>
     <form id="calibrateForm">
         <div class="form-group">
-            <label>出生年月日时（公历）</label>
-            <input type="number" id="year" placeholder="年" value="1988" required>
-            <input type="number" id="month" placeholder="月" value="6" required>
-            <input type="number" id="day" placeholder="日" value="15" required>
-            <input type="number" id="hour" placeholder="时" value="14" required>
+            <label>出生日期（公历）</label>
+            <input type="date" id="birthDate" value="1988-06-15" onchange="updateCalHint()" required>
+            <div id="birthPlaceCalHint" style="margin-top:6px;font-size:0.85em;line-height:1.6;"></div>
+        </div>
+        <div class="form-group">
+            <label>出生时间（钟表时间，24 小时制）</label>
+            <input type="time" id="birthTime" value="14:00" required>
+        </div>
+        <div class="form-group">
+            <label>出生地（用于真太阳时，与排盘页同一口径）</label>
+            <select id="birthPlace" onchange="onPlaceChange()" style="width:100%;padding:8px;font-size:16px;box-sizing:border-box;"><option value="">加载出生地…</option></select>
+            <div id="birthPlaceManual" style="display:none;margin-top:6px;">
+                经度 <input type="number" id="birthPlaceLon" step="0.01" min="-180" max="180" placeholder="东经为正，如 116.41" style="width:180px;">
+                时区 <select id="birthPlaceTz"></select>
+            </div>
         </div>
         <div class="form-group">
             <label>性别</label>
@@ -56,11 +66,13 @@
         <button type="submit" id="submitBtn">开始考刻</button>
     </form>
     <div id="result" class="result" style="display:none;"></div>
+    <script src="/js/common.js"></script>
     <script>
-        // HTML 转义：接口返回的文本一律先转义再拼进页面
-        function esc(v) {
-            return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-        }
+        window.BIRTH_CONFIG = { placeId: 'birthPlace', dateId: 'birthDate', allowNone: false };
+    </script>
+    <script src="/js/birth.js"></script>
+    <script>
+        initBirth();
         const form = document.getElementById('calibrateForm');
         const submitBtn = document.getElementById('submitBtn');
         const resultDiv = document.getElementById('result');
@@ -70,13 +82,17 @@
             submitBtn.textContent = '考刻中...';
             resultDiv.style.display = 'block';
             resultDiv.innerHTML = '<p class="loading">正在考刻...</p>';
+            const [by, bm, bd] = document.getElementById('birthDate').value.split('-').map(Number);
+            const [bh, bmin] = (document.getElementById('birthTime').value || '').split(':').map(Number);
+            let placePayload;
+            try { placePayload = getPlacePayload(); } catch (err) {
+                alert(err.message);
+                submitBtn.disabled = false; submitBtn.textContent = '开始考刻'; resultDiv.style.display = 'none';
+                return;
+            }
             const facts = {
-                birthTime: {
-                    year: parseInt(document.getElementById('year').value, 10),
-                    month: parseInt(document.getElementById('month').value, 10),
-                    day: parseInt(document.getElementById('day').value, 10),
-                    hour: parseInt(document.getElementById('hour').value, 10)
-                },
+                year: by, month: bm, day: bd, hour: bh, minute: bmin || 0,
+                ...placePayload,
                 gender: document.getElementById('gender').value || '男',
                 fatherZodiac: document.getElementById('fatherZodiac').value || null,
                 motherZodiac: document.getElementById('motherZodiac').value || null,
@@ -100,7 +116,7 @@
                 const locks = ((data.keLock && data.keLock.locks) || []).map(c =>
                     '<div class="check">' + esc(c.item) + ' ' + esc(c.method || '') + (c.matched ? ' ✓' : ' 未锁') + '</div>'
                 ).join('');
-                resultDiv.innerHTML =
+                resultDiv.innerHTML = solarTimeCardHTML(data.solarTime) +
                     '<h3 class="success">坤集 ' + esc(data.keHits || '') + ' ／ 考刻锁 ' + esc(data.keLockHits || '') + '</h3>' +
                     '<p>可信度：' + esc(data.confidence) + '（' + esc(data.confidenceLevel) + '）</p>' +
                     '<p>' + esc(data.note || '') + '</p>' +

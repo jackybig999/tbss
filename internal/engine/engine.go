@@ -40,10 +40,16 @@ type FullCalcResult struct {
 
 // CalculateFull 执行纯Go全步骤排盘演算
 func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcResult {
-	sizhu, lunar := GetSiZhu(year, month, day, hour, minute)
+	return CalculateFullAt(MomentFromClock(year, month, day, hour, minute), gender)
+}
+
+// CalculateFullAt 按 BirthMoment 排盘：年、月柱用节气交接的绝对时刻，日、时柱及其后的排盘用真太阳时。
+func CalculateFullAt(bm BirthMoment, gender string) FullCalcResult {
+	year, month, day, hour, minute := bm.Year, bm.Month, bm.Day, bm.Hour, bm.Minute
+	sizhu, lunar, lunarJie := GetSiZhuAt(bm)
 	baziNums := GetBaZiNums(sizhu)
 	guaInfo := GetQiGua(sizhu, baziNums, gender, year)
-	guaInfo.WinterHalf = IsWinterHalf(lunar)
+	guaInfo.WinterHalf = IsWinterHalf(lunarJie) // 冬至/夏至是节气，按绝对时刻
 	guaInfo.YangMonth = IsYangMonthZhi(sizhu.Yue.Zhi)
 	yuanTang := GetYuanTang(guaInfo, hour, gender, month)
 	yuanTang.KeepYao = BianKeepsYao(guaInfo, yuanTang.Yao)
@@ -75,12 +81,12 @@ func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcRe
 		"year":           lunar.GetYear(),
 		"month":          lunar.GetMonth(),
 		"day":            lunar.GetDay(),
-		"monthInChinese": lunar.GetMonthInChinese(), // 前端“农历”行直接取用，如 四、闰四
-		"dayInChinese":   lunar.GetDayInChinese(),   // 如 廿一
-		"yearInGanZhi":   lunar.GetYearInGanZhi(),
-		"monthInGanZhi":  lunar.GetMonthInGanZhi(),
-		"dayInGanZhi":    lunar.GetDayInGanZhi(),
-		"timeInGanZhi":   lunar.GetTimeInGanZhi(),
+		"monthInChinese": lunar.GetMonthInChinese(),     // 前端“农历”行直接取用，如 四、闰四
+		"dayInChinese":   lunar.GetDayInChinese(),       // 如 廿一
+		"yearInGanZhi":   lunar.GetYearInGanZhi(),       // 农历年干支（春节换年）；年柱另见 sizhu（立春换年）
+		"monthInGanZhi":  sizhu.Yue.Gan + sizhu.Yue.Zhi, // 与四柱一致（节令按绝对时刻）
+		"dayInGanZhi":    sizhu.Ri.Gan + sizhu.Ri.Zhi,
+		"timeInGanZhi":   sizhu.Shi.Gan + sizhu.Shi.Zhi,
 	}
 
 	nayinInfo := map[string]string{
@@ -326,6 +332,15 @@ type AssemblyExtra struct {
 	IsLeap      bool
 	QueryTime   string
 	Qinqi       map[string]any
+	// Moment 是排盘用的出生时刻（真太阳时 + 绝对时刻）。为空时按 Input* 当作钟表时间，两套时间相同。
+	Moment *BirthMoment
+}
+
+func (e AssemblyExtra) moment() BirthMoment {
+	if e.Moment != nil {
+		return *e.Moment
+	}
+	return MomentFromClock(e.InputYear, e.InputMonth, e.InputDay, e.InputHour, e.InputMinute)
 }
 
 func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) TiaowenAssembly {
@@ -398,7 +413,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	}
 
 	// 大运与1-80岁流年
-	dayun := DayunTiaowen(sizhu, extra.InputYear, extra.InputMonth, extra.InputDay, extra.InputHour, extra.InputMinute, gender, extra.Age)
+	dayun := DayunTiaowenAt(sizhu, extra.moment(), gender, extra.Age)
 	seenLiu := make(map[int]bool)
 	var liuNos []int
 	if dayun.Current != nil && dayun.Current.TiaowenNo > 0 {
@@ -440,7 +455,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	kaoke8 := ComputeKaoke8(sizhu, gender, facts)
 
 	// 张椿来演算法式起数
-	zhang := ComputeZhangQishu(sizhu, gender, extra.InputYear, extra.InputMonth, extra.InputDay, extra.InputHour, extra.InputMinute)
+	zhang := ComputeZhangQishuAt(sizhu, gender, extra.moment())
 
 	// 派系标注
 	gName := ""
