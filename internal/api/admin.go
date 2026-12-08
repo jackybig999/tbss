@@ -318,110 +318,33 @@ func HandleAdminDeleteAdmin(c *gin.Context) {
 }
 
 func HandleAdminTbRules(c *gin.Context) {
-	rows, err := storage.TbDB.Query(`
-		SELECT id, category, COALESCE(subcategory, ''), rule_key, COALESCE(description, ''), priority, COALESCE(created_at, '')
-		FROM tb_rule ORDER BY priority ASC, id ASC
-	`)
+	list, err := storage.ListTbRules(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
-	}
-	defer rows.Close()
-
-	type RuleItem struct {
-		ID          int    `json:"id"`
-		Category    string `json:"category"`
-		Subcategory string `json:"subcategory"`
-		RuleKey     string `json:"rule_key"`
-		Description string `json:"description"`
-		Priority    int    `json:"priority"`
-		CreatedAt   string `json:"created_at"`
-	}
-	var list []RuleItem
-	for rows.Next() {
-		var it RuleItem
-		if err := rows.Scan(&it.ID, &it.Category, &it.Subcategory, &it.RuleKey, &it.Description, &it.Priority, &it.CreatedAt); err == nil {
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []RuleItem{}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
 }
 
-func HandleAdminTbArticles(c *gin.Context) {
-	limit := 50
+// adminPageParams 读取 limit（封顶 adminSQLMaxRows，缺省 50）与 offset（缺省 0）。
+func adminPageParams(c *gin.Context) (limit, offset int) {
+	limit = 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
 		limit = min(l, adminSQLMaxRows)
 	}
-	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
 		offset = o
 	}
-	category := c.Query("category")
+	return limit, offset
+}
 
-	query := `SELECT id, category, tiaowen_no, COALESCE(original_text, ''), COALESCE(age_info, ''),
-	                 COALESCE(baihua, ''), COALESCE(explanation, ''), COALESCE(aspects, ''),
-	                 COALESCE(fortune_level, ''), COALESCE(fortune_desc, ''), COALESCE(content_plain, ''),
-	                 is_active, COALESCE(created_at, '')
-	          FROM tb_data`
-	var args []any
-	if category != "" {
-		query += " WHERE category = ?"
-		args = append(args, category)
-	}
-	query += " ORDER BY tiaowen_no ASC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-
-	rows, err := storage.TbDB.Query(query, args...)
+func HandleAdminTbArticles(c *gin.Context) {
+	limit, offset := adminPageParams(c)
+	list, total, err := storage.ListTbArticles(c.Request.Context(), c.Query("category"), limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
-	defer rows.Close()
-
-	type ArtItem struct {
-		ID           int    `json:"id"`
-		Category     string `json:"category"`
-		TiaowenNo    int    `json:"tiaowen_no"`
-		OriginalText string `json:"original_text"`
-		AgeInfo      string `json:"age_info"`
-		Baihua       string `json:"baihua"`
-		Explanation  string `json:"explanation"`
-		Aspects      string `json:"aspects"`
-		FortuneLevel string `json:"fortune_level"`
-		FortuneDesc  string `json:"fortune_desc"`
-		Content      string `json:"content"`
-		IsActive     int    `json:"is_active"`
-		CreatedAt    string `json:"created_at"`
-	}
-	var list []ArtItem
-	for rows.Next() {
-		var it ArtItem
-		var plain string
-		if err := rows.Scan(&it.ID, &it.Category, &it.TiaowenNo, &it.OriginalText, &it.AgeInfo, &it.Baihua, &it.Explanation, &it.Aspects, &it.FortuneLevel, &it.FortuneDesc, &plain, &it.IsActive, &it.CreatedAt); err == nil {
-			if plain != "" {
-				it.Content = plain
-			} else {
-				it.Content = it.OriginalText
-			}
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []ArtItem{}
-	}
-
-	countQuery := "SELECT COUNT(*) FROM tb_data"
-	var countArgs []any
-	if category != "" {
-		countQuery += " WHERE category = ?"
-		countArgs = append(countArgs, category)
-	}
-	var total int
-	_ = storage.TbDB.QueryRow(countQuery, countArgs...).Scan(&total)
-
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"count":   len(list),
@@ -431,124 +354,33 @@ func HandleAdminTbArticles(c *gin.Context) {
 }
 
 func HandleAdminZwRules(c *gin.Context) {
-	rows, err := storage.TbDB.Query(`
-		SELECT id, category, COALESCE(subcategory, ''), rule_key, COALESCE(description, ''), priority, COALESCE(created_at, '')
-		FROM zw_rule ORDER BY priority ASC, id ASC
-	`)
+	list, err := storage.ListZwRules(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
-	}
-	defer rows.Close()
-
-	type ZwRuleItem struct {
-		ID          int    `json:"id"`
-		Category    string `json:"category"`
-		Subcategory string `json:"subcategory"`
-		RuleKey     string `json:"rule_key"`
-		Description string `json:"description"`
-		Priority    int    `json:"priority"`
-		CreatedAt   string `json:"created_at"`
-	}
-	var list []ZwRuleItem
-	for rows.Next() {
-		var it ZwRuleItem
-		if err := rows.Scan(&it.ID, &it.Category, &it.Subcategory, &it.RuleKey, &it.Description, &it.Priority, &it.CreatedAt); err == nil {
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []ZwRuleItem{}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
 }
 
 func HandleAdminZwArticles(c *gin.Context) {
-	limit := 50
-	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = min(l, adminSQLMaxRows)
-	}
-	offset := 0
-	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
-		offset = o
-	}
-	category := c.Query("category")
-
-	query := `SELECT id, category, data_no, COALESCE(content_enc, ''), is_active, COALESCE(created_at, '') FROM zw_data`
-	var args []any
-	if category != "" {
-		query += " WHERE category = ?"
-		args = append(args, category)
-	}
-	query += " ORDER BY data_no ASC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-
-	rows, err := storage.TbDB.Query(query, args...)
+	limit, offset := adminPageParams(c)
+	list, total, err := storage.ListZwArticles(c.Request.Context(), c.Query("category"), limit, offset)
 	if err != nil {
+		// 既有契约：紫微断文查询失败时回空列表（200）；原因写日志。
+		log.Printf("[ADMIN] 查询紫微断文失败: %v", err)
 		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "total": 0, "data": []any{}})
 		return
 	}
-	defer rows.Close()
-
-	type ZwArtItem struct {
-		ID        int    `json:"id"`
-		Category  string `json:"category"`
-		DataNo    int    `json:"data_no"`
-		Content   string `json:"content"`
-		IsActive  int    `json:"is_active"`
-		CreatedAt string `json:"created_at"`
-	}
-	var list []ZwArtItem
-	for rows.Next() {
-		var it ZwArtItem
-		if err := rows.Scan(&it.ID, &it.Category, &it.DataNo, &it.Content, &it.IsActive, &it.CreatedAt); err == nil {
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []ZwArtItem{}
-	}
-
-	countQuery := "SELECT COUNT(*) FROM zw_data"
-	var countArgs []any
-	if category != "" {
-		countQuery += " WHERE category = ?"
-		countArgs = append(countArgs, category)
-	}
-	var total int
-	_ = storage.TbDB.QueryRow(countQuery, countArgs...).Scan(&total)
-
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "total": total, "data": list})
 }
 
 func HandleAdminMlRules(c *gin.Context) {
-	rows, err := storage.TbDB.Query(`
-		SELECT id, category, rule_key, COALESCE(description, ''), priority, COALESCE(created_at, '')
-		FROM ly_rule ORDER BY created_at DESC
-	`)
+	list, err := storage.ListMlRules(c.Request.Context())
 	if err != nil {
+		// 既有契约：六爻规则查询失败时回空列表（200）；原因写日志。
+		log.Printf("[ADMIN] 查询六爻规则失败: %v", err)
 		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "data": []any{}})
 		return
-	}
-	defer rows.Close()
-
-	type MlRuleItem struct {
-		ID          int    `json:"id"`
-		Category    string `json:"category"`
-		RuleKey     string `json:"rule_key"`
-		Description string `json:"description"`
-		Priority    int    `json:"priority"`
-		CreatedAt   string `json:"created_at"`
-	}
-	var list []MlRuleItem
-	for rows.Next() {
-		var it MlRuleItem
-		if err := rows.Scan(&it.ID, &it.Category, &it.RuleKey, &it.Description, &it.Priority, &it.CreatedAt); err == nil {
-			list = append(list, it)
-		}
-	}
-	if list == nil {
-		list = []MlRuleItem{}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
 }
@@ -564,13 +396,10 @@ func HandleAdminCalibrations(c *gin.Context) {
 	}
 	offset := (page - 1) * limit
 
-	rows, err := storage.UserDB.Query(`
-		SELECT id, COALESCE(user_id, ''), COALESCE(precise_time, '{}'), adjust_value, confidence, COALESCE(created_at, '')
-		FROM calibration_records
-		ORDER BY created_at DESC
-		LIMIT ? OFFSET ?
-	`, limit, offset)
+	items, total, err := storage.ListCalibrations(c.Request.Context(), limit, offset)
 	if err != nil {
+		// 既有契约：考刻记录查询失败时回空列表（200）；原因写日志。
+		log.Printf("[ADMIN] 查询考刻记录失败: %v", err)
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"data":    []any{},
@@ -583,31 +412,6 @@ func HandleAdminCalibrations(c *gin.Context) {
 		})
 		return
 	}
-	defer rows.Close()
-
-	type CalibItem struct {
-		ID          int64          `json:"id"`
-		UserID      string         `json:"user_id"`
-		PreciseTime map[string]any `json:"precise_time"`
-		AdjustValue float64        `json:"adjust_value"`
-		Confidence  float64        `json:"confidence"`
-		CreatedAt   string         `json:"created_at"`
-	}
-	var items []CalibItem
-	for rows.Next() {
-		var it CalibItem
-		var rawTime string
-		if err := rows.Scan(&it.ID, &it.UserID, &rawTime, &it.AdjustValue, &it.Confidence, &it.CreatedAt); err == nil {
-			_ = json.Unmarshal([]byte(rawTime), &it.PreciseTime)
-			items = append(items, it)
-		}
-	}
-	if items == nil {
-		items = []CalibItem{}
-	}
-
-	var total int
-	_ = storage.UserDB.QueryRow("SELECT COUNT(*) FROM calibration_records").Scan(&total)
 	totalPages := (total + limit - 1) / limit
 
 	c.JSON(http.StatusOK, gin.H{
