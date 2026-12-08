@@ -6,9 +6,41 @@ import (
 	"net/http"
 	"strconv"
 	"tbgo/internal/storage"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+// maxRecordsPageSize 是“我的记录”单页上限，防止一次拉取整表。
+const maxRecordsPageSize = 200
+
+// validateUserRecord 在信任边界拒绝空记录：出生日期必须是真实存在的公历日期，
+// 出生时间可空，非空须为 HH:MM，性别必须是 男 或 女，四柱不能为空。
+func validateUserRecord(birthDate, birthTime, gender string, sizhu any) error {
+	if _, err := time.Parse("2006-01-02", birthDate); err != nil {
+		return fmt.Errorf("出生日期无效，应为 YYYY-MM-DD")
+	}
+	if birthTime != "" {
+		if _, err := time.Parse("15:04", birthTime); err != nil {
+			return fmt.Errorf("出生时间无效，应为 HH:MM")
+		}
+	}
+	if gender != "男" && gender != "女" {
+		return fmt.Errorf("性别必须是 男 或 女")
+	}
+	if sizhu == nil {
+		return fmt.Errorf("缺少四柱")
+	}
+	return nil
+}
+
+// anyToText 把可选的数字/字符串字段转成文本；缺失（nil）存空串，避免写入 "<nil>"。
+func anyToText(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
 
 func HandleUserRecordPost(c *gin.Context) {
 	claimsVal, exists := c.Get("claims")
@@ -41,6 +73,11 @@ func HandleUserRecordPost(c *gin.Context) {
 		return
 	}
 
+	if err := validateUserRecord(req.BirthDate, req.BirthTime, req.Gender, req.Sizhu); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+
 	sizhuStr, _ := json.Marshal(req.Sizhu)
 	resStr, _ := json.Marshal(req.ResultJson)
 	twStr, _ := json.Marshal(req.TiaowenRefs)
@@ -48,7 +85,7 @@ func HandleUserRecordPost(c *gin.Context) {
 	res, err := storage.UserDB.Exec(`
 		INSERT INTO usercs (username, birth_date, birth_time, gender, sizhu, gua_name, yuan_tang, huang_ji, tiaowen_nos, result_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, claims.Username, req.BirthDate, req.BirthTime, req.Gender, string(sizhuStr), req.GuaName, fmt.Sprint(req.YuanTang), fmt.Sprint(req.HuangJi), string(twStr), string(resStr))
+	`, claims.Username, req.BirthDate, req.BirthTime, req.Gender, string(sizhuStr), req.GuaName, anyToText(req.YuanTang), anyToText(req.HuangJi), string(twStr), string(resStr))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "保存记录失败: " + err.Error()})
 		return
@@ -67,7 +104,7 @@ func HandleUserRecordsGet(c *gin.Context) {
 
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, maxRecordsPageSize)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -170,7 +207,7 @@ func HandleUserRecordById(c *gin.Context) {
 func HandleAdminUserRecords(c *gin.Context) {
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -225,7 +262,7 @@ func HandleAdminUserRecords(c *gin.Context) {
 func HandleAdminGuestRecords(c *gin.Context) {
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -275,8 +312,11 @@ func HandleAdminGuestRecords(c *gin.Context) {
 }
 
 func HandleAdminDeleteUserRecord(c *gin.Context) {
-	id := c.Param("id")
-	if err := storage.DeleteUserRecordById(id); err != nil {
+	id, ok := parsePathID(c, "记录")
+	if !ok {
+		return
+	}
+	if err := storage.DeleteUserRecordById(strconv.FormatInt(id, 10)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -284,8 +324,11 @@ func HandleAdminDeleteUserRecord(c *gin.Context) {
 }
 
 func HandleAdminDeleteGuestRecord(c *gin.Context) {
-	id := c.Param("id")
-	if err := storage.DeleteGuestRecordById(id); err != nil {
+	id, ok := parsePathID(c, "记录")
+	if !ok {
+		return
+	}
+	if err := storage.DeleteGuestRecordById(strconv.FormatInt(id, 10)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}

@@ -177,7 +177,7 @@ func HandleAdminSystemArch(c *gin.Context) {
 func HandleAdminUsers(c *gin.Context) {
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -211,8 +211,11 @@ func HandleAdminUsers(c *gin.Context) {
 }
 
 func HandleAdminDeleteUser(c *gin.Context) {
-	id := c.Param("id")
-	if err := storage.DeleteUserById(id); err != nil {
+	id, ok := parsePathID(c, "用户")
+	if !ok {
+		return
+	}
+	if err := storage.DeleteUserById(strconv.FormatInt(id, 10)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -283,7 +286,15 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 	if req.Role == "" {
 		req.Role = "level3"
 	}
-	hash, _ := storage.HashPassword(req.Password)
+	if !adminRoles[req.Role] {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的角色，可选：super、manager、level1、level2、level3"})
+		return
+	}
+	hash, err := storage.HashPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "密码处理失败"})
+		return
+	}
 	permStr, _ := json.Marshal(req.Permissions)
 	res, err := storage.UserDB.Exec(`
 		INSERT INTO admin (username, password_hash, email, phone, role, permissions)
@@ -297,9 +308,27 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"id": id}})
 }
 
+// parsePathID 把路径里的 :id 严格解析为规范的正整数；失败直接回 400。
+// SQLite 对整数列做亲和性比较，'01'、'1.0'、'1e0'、' 1' 都会等于 1，所以必须先解析、
+// 再比较、再查询，不能把原始字符串直接带进 SQL 或受保护行的判断。
+func parsePathID(c *gin.Context, what string) (int64, bool) {
+	raw := c.Param("id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的" + what + " ID"})
+		return 0, false
+	}
+	return id, true
+}
+
+func parseAdminID(c *gin.Context) (int64, bool) { return parsePathID(c, "管理员") }
+
 func HandleAdminUpdateRole(c *gin.Context) {
-	id := c.Param("id")
-	if id == "1" {
+	id, ok := parseAdminID(c)
+	if !ok {
+		return
+	}
+	if id == 1 {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能修改默认超级管理员角色"})
 		return
 	}
@@ -313,6 +342,14 @@ func HandleAdminUpdateRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的角色"})
 		return
 	}
+	if !adminRoles[req.Role] {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的角色，可选：super、manager、level1、level2、level3"})
+		return
+	}
+	if id == currentAdminID(c) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能修改自己的角色"})
+		return
+	}
 	_, err := storage.UserDB.Exec("UPDATE admin SET role = ? WHERE id = ?", req.Role, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
@@ -322,9 +359,16 @@ func HandleAdminUpdateRole(c *gin.Context) {
 }
 
 func HandleAdminDeleteAdmin(c *gin.Context) {
-	id := c.Param("id")
-	if id == "1" {
+	id, ok := parseAdminID(c)
+	if !ok {
+		return
+	}
+	if id == 1 {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能删除默认超级管理员"})
+		return
+	}
+	if id == currentAdminID(c) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能删除自己"})
 		return
 	}
 	_, err := storage.UserDB.Exec("DELETE FROM admin WHERE id = ?", id)
@@ -371,7 +415,7 @@ func HandleAdminTbRules(c *gin.Context) {
 func HandleAdminTbArticles(c *gin.Context) {
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -484,7 +528,7 @@ func HandleAdminZwRules(c *gin.Context) {
 func HandleAdminZwArticles(c *gin.Context) {
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -578,7 +622,7 @@ func HandleAdminCalibrations(c *gin.Context) {
 	}
 	limit := 20
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := (page - 1) * limit
 
@@ -746,7 +790,7 @@ func HandleAdminDbData(c *gin.Context) {
 	}
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
-		limit = l
+		limit = min(l, adminSQLMaxRows)
 	}
 	offset := 0
 	if o, err := strconv.Atoi(c.Query("offset")); err == nil && o >= 0 {
@@ -797,6 +841,7 @@ func HandleAdminDbData(c *gin.Context) {
 					rowMap[colName] = val
 				}
 			}
+			maskSensitiveRow(rowMap)
 			result = append(result, rowMap)
 		}
 	}
@@ -815,7 +860,15 @@ func HandleAdminDbData(c *gin.Context) {
 }
 
 func HandleAdminDbSql(c *gin.Context) {
-	db := selectDb(c.Param("db"))
+	db, ok := consoleDB(c.Param("db"))
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "SQL 控制台只开放规则库（mldata）；用户库请用表浏览或专用管理页"})
+		return
+	}
+	if ruleDBHasAccountTables(c.Request.Context(), db) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "规则库中发现账号表，SQL 控制台已停用"})
+		return
+	}
 	var req struct {
 		Sql string `json:"sql"`
 	}
@@ -826,76 +879,51 @@ func HandleAdminDbSql(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少 SQL 语句"})
 		return
 	}
-	sqlStr := strings.TrimSpace(req.Sql)
-	upper := strings.ToUpper(sqlStr)
-
-	if !strings.HasPrefix(upper, "SELECT") && !strings.HasPrefix(upper, "PRAGMA") &&
-		!strings.HasPrefix(upper, "EXPLAIN") && !strings.HasPrefix(upper, "WITH") {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "仅允许 SELECT / PRAGMA / EXPLAIN 查询"})
+	query, err := checkAdminReadOnlySQL(req.Sql)
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": err.Error()})
 		return
-	}
-
-	forbidden := []string{"DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "CREATE", "TRUNCATE", "REPLACE"}
-	for _, f := range forbidden {
-		if strings.Contains(upper, f) && !strings.HasPrefix(upper, "SELECT") {
-			c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "禁止执行破坏性 SQL"})
-			return
-		}
 	}
 
 	start := time.Now()
-	rows, err := db.Query(sqlStr)
+	result, truncated, err := runAdminReadOnlyQuery(c.Request.Context(), db, query)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
-	}
-	defer rows.Close()
-
-	cols, _ := rows.Columns()
-	var result []map[string]any
-	for rows.Next() {
-		colVals := make([]any, len(cols))
-		colPointers := make([]any, len(cols))
-		for i := range colVals {
-			colPointers[i] = &colVals[i]
-		}
-		if err := rows.Scan(colPointers...); err == nil {
-			rowMap := make(map[string]any)
-			for i, name := range cols {
-				val := colVals[i]
-				if b, ok := val.([]byte); ok {
-					rowMap[name] = string(b)
-				} else {
-					rowMap[name] = val
-				}
-			}
-			result = append(result, rowMap)
-		}
-	}
-	if result == nil {
-		result = []map[string]any{}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":    true,
 		"count":      len(result),
+		"truncated":  truncated, // true 表示结果超过 adminSQLMaxRows 行被截断
 		"elapsed_ms": time.Since(start).Milliseconds(),
 		"data":       result,
 	})
 }
 
+// denyGenericWrite 禁止用通用库编辑器改写管理员账号表：该表的增删改角色、改密、停用
+// 都必须走 /admin/admins* 的专用接口，那里有“默认超管 / 自己不可动”等守卫，通用编辑器会绕开它们。
+func denyGenericWrite(c *gin.Context, table string) bool {
+	if strings.EqualFold(table, "admin") {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "管理员账号表不能用通用编辑器改写，请使用管理员管理接口"})
+		return true
+	}
+	return false
+}
+
 func HandleAdminDbUpdate(c *gin.Context) {
 	db := selectDb(c.Param("db"))
 	table := c.Param("table")
-	id := c.Param("id")
 
 	if !isValidAdminTable(table) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "非法或未授权的数据表名"})
 		return
 	}
-	idInt, err := strconv.Atoi(id)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的记录 ID"})
+	if denyGenericWrite(c, table) {
+		return
+	}
+	idInt, ok := parsePathID(c, "记录")
+	if !ok {
 		return
 	}
 
@@ -915,11 +943,15 @@ func HandleAdminDbUpdate(c *gin.Context) {
 	var setParts []string
 	var values []any
 	for k, v := range updates {
-		if k == "id" {
+		if strings.EqualFold(k, "id") {
 			continue
 		}
 		if !isSafeIdent(k) {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "非法字段名: " + k})
+			return
+		}
+		if sensitiveColumns[strings.ToLower(k)] {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "不能通过通用编辑器修改口令哈希，请使用改密接口"})
 			return
 		}
 		setParts = append(setParts, fmt.Sprintf("%s = ?", k))
@@ -931,8 +963,7 @@ func HandleAdminDbUpdate(c *gin.Context) {
 	}
 	values = append(values, idInt)
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE id = ?", table, strings.Join(setParts, ", "))
-	_, err = db.Exec(query, values...)
-	if err != nil {
+	if _, err := db.Exec(query, values...); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -942,20 +973,20 @@ func HandleAdminDbUpdate(c *gin.Context) {
 func HandleAdminDbDelete(c *gin.Context) {
 	db := selectDb(c.Param("db"))
 	table := c.Param("table")
-	id := c.Param("id")
 
 	if !isValidAdminTable(table) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "非法或未授权的数据表名"})
 		return
 	}
-	idInt, err := strconv.Atoi(id)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "无效的记录 ID"})
+	if denyGenericWrite(c, table) {
+		return
+	}
+	idInt, ok := parsePathID(c, "记录")
+	if !ok {
 		return
 	}
 
-	_, err = db.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = ?", table), idInt)
-	if err != nil {
+	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = ?", table), idInt); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}

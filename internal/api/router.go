@@ -128,10 +128,6 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 			admin.GET("/system-arch", HandleAdminSystemArch)
 			admin.GET("/users", HandleAdminUsers)
 			admin.DELETE("/user/:id", HandleAdminDeleteUser)
-			admin.GET("/admins", HandleAdminAdminsList)
-			admin.POST("/admins", HandleAdminCreateAdmin)
-			admin.PATCH("/admins/:id/role", HandleAdminUpdateRole)
-			admin.DELETE("/admins/:id", HandleAdminDeleteAdmin)
 
 			// 注册用户测算记录：查询、单条删除、批量删除
 			admin.GET("/records/user", HandleAdminUserRecords)
@@ -151,14 +147,23 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 			admin.GET("/ml-rules", HandleAdminMlRules)
 			admin.GET("/calibrations", HandleAdminCalibrations)
 
-			// 数据库可视化浏览器
-			admin.GET("/db/databases", HandleAdminDbList)
-			admin.GET("/db/tables/:db", HandleAdminDbTables)
-			admin.GET("/db/schema/:db/:table", HandleAdminDbSchema)
-			admin.GET("/db/data/:db/:table", HandleAdminDbData)
-			admin.POST("/db/sql/:db", HandleAdminDbSql)
-			admin.PATCH("/db/update/:db/:table/:id", HandleAdminDbUpdate)
-			admin.DELETE("/db/delete/:db/:table/:id", HandleAdminDbDelete)
+			// 仅限超级管理员：管理员账号管理、数据库可视化浏览器（含 SQL 与改删）。
+			// 普通管理员（manager / level1-3）访问这些路由一律 403。
+			super := admin.Group("", RequireSuperAdmin())
+			{
+				super.GET("/admins", HandleAdminAdminsList)
+				super.POST("/admins", HandleAdminCreateAdmin)
+				super.PATCH("/admins/:id/role", HandleAdminUpdateRole)
+				super.DELETE("/admins/:id", HandleAdminDeleteAdmin)
+
+				super.GET("/db/databases", HandleAdminDbList)
+				super.GET("/db/tables/:db", HandleAdminDbTables)
+				super.GET("/db/schema/:db/:table", HandleAdminDbSchema)
+				super.GET("/db/data/:db/:table", HandleAdminDbData)
+				super.POST("/db/sql/:db", HandleAdminDbSql)
+				super.PATCH("/db/update/:db/:table/:id", HandleAdminDbUpdate)
+				super.DELETE("/db/delete/:db/:table/:id", HandleAdminDbDelete)
+			}
 		}
 	}
 

@@ -59,6 +59,36 @@ func ensureSuperadmin(db *sql.DB, adminPwd string) error {
 }
 
 // InitDatabases 初始化双库连接池与内存缓存
+// canonicalDBPath 把路径规整为绝对路径，并解析软链（文件尚不存在时解析其所在目录）。
+func canonicalDBPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
+		return filepath.Join(dir, filepath.Base(abs))
+	}
+	return abs
+}
+
+// ensureDistinctDatabases 拒绝规则库与用户库指向同一个文件（写法不同、软链、硬链都算）。
+// 两库同文件时，用户库的 user/admin 表（含口令哈希）会建进规则库文件：规则库是进 git 的公开文件，
+// 管理端 SQL 控制台又只对规则库开放，等于把口令哈希暴露出去。
+func ensureDistinctDatabases(mldataPath, userdataPath string) error {
+	if canonicalDBPath(mldataPath) == canonicalDBPath(userdataPath) {
+		return fmt.Errorf("MLDATA_PATH 与 USERDATA_PATH 不能指向同一个文件: %s", mldataPath)
+	}
+	a, errA := os.Stat(mldataPath)
+	b, errB := os.Stat(userdataPath)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return fmt.Errorf("MLDATA_PATH 与 USERDATA_PATH 指向同一个文件（软链或硬链）: %s", mldataPath)
+	}
+	return nil
+}
+
 func InitDatabases(mldataPath, userdataPath string) error {
 	CloseDatabases()
 	initialized := false
@@ -74,6 +104,9 @@ func InitDatabases(mldataPath, userdataPath string) error {
 	}
 	if mldataPath == "" {
 		mldataPath = filepath.Join("database", "mldata.db")
+	}
+	if err := ensureDistinctDatabases(mldataPath, userdataPath); err != nil {
+		return err
 	}
 
 	// 1. 初始化 userdata.db 连接池

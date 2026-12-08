@@ -998,7 +998,7 @@ body {
         <div class="admin-sidebar-item" onclick="switchAdminTab('zwArticles')">紫微断文</div>
         <div class="admin-sidebar-item" onclick="switchAdminTab('mlData')">其他规则</div>
         <div class="admin-sidebar-item" onclick="switchAdminTab('calculate')">测算验算</div>
-        <div class="admin-sidebar-item" onclick="switchAdminTab('dbBrowser')">数据库</div>
+        <div class="admin-sidebar-item admin-only-tab" style="display:none;" onclick="switchAdminTab('dbBrowser')">数据库</div>
         <div class="admin-sidebar-close" onclick="doLogout()">退出系统</div>
       </div>
       <div class="admin-main">
@@ -1193,7 +1193,7 @@ body {
                   <button class="btn-secondary" onclick="refreshDbData()">刷新</button>
                 </div>
                 <div class="db-toolbar">
-                  <textarea id="dbSqlInput" placeholder="输入 SELECT / PRAGMA 语句查询..."></textarea>
+                  <textarea id="dbSqlInput" placeholder="只读查询（仅规则库 mldata）：SELECT / WITH / 只读 PRAGMA"></textarea>
                   <button class="btn-primary" onclick="execDbSql()" style="margin:0;max-width:120px;">执行SQL</button>
                 </div>
                 <div class="db-table-wrap" id="dbTableWrap">
