@@ -1188,11 +1188,20 @@ body {
               <div class="form-grid">
                 <div class="form-group">
                   <label>公历出生日期</label>
-                  <input type="date" id="adminBirthDate" value="1990-05-15">
+                  <input type="date" id="adminBirthDate" value="1990-05-15" onchange="updateCalHint()">
+                  <div id="adminPlaceCalHint" style="margin-top:6px;font-size:0.85em;line-height:1.6;"></div>
                 </div>
                 <div class="form-group">
-                  <label>出生时间</label>
+                  <label>出生时间（钟表时间）</label>
                   <input type="time" id="adminBirthTime" value="12:30">
+                </div>
+                <div class="form-group">
+                  <label>出生地（用于真太阳时）</label>
+                  <select id="adminPlace" onchange="onPlaceChange()"><option value="">加载出生地…</option></select>
+                  <div id="adminPlaceManual" style="display:none;margin-top:6px;">
+                    经度 <input type="number" id="adminPlaceLon" step="0.01" min="-180" max="180" placeholder="东经为正，如 116.41" style="width:150px;">
+                    时区 <select id="adminPlaceTz"></select>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label>性别</label>
@@ -1714,6 +1723,8 @@ function loadClassicCase(key) {
   if (!c) return;
   document.getElementById('adminBirthDate').value = c.date;
   document.getElementById('adminBirthTime').value = c.time;
+  setPlaceNone(); // 古籍命例按原始时间排盘，不做真太阳时修正
+  updateCalHint();
   const group = document.getElementById('adminGenderGroup');
   if (group) {
     group.querySelectorAll('.gender-option').forEach(e => {
@@ -1724,6 +1735,124 @@ function loadClassicCase(key) {
   adminCalculate();
 }
 
+// ================= 出生地 / 真太阳时 / 闰月提示（数据与换算都在后端，这里只负责显示） =================
+
+const PLACE_ID = 'adminPlace';       // 出生地下拉框 id
+const DATE_ID = 'adminBirthDate';         // 出生日期输入框 id
+const ALLOW_NO_CORRECTION = true; // 是否提供“不修正”选项（后台对照古籍命例用）
+
+async function loadPlaces() {
+  const sel = document.getElementById(PLACE_ID);
+  if (!sel) return;
+  let data;
+  try {
+    const res = await fetch(`${API_BASE}/calendar/places`);
+    data = (await res.json()).data;
+  } catch (e) {
+    sel.innerHTML = '<option value="">出生地列表加载失败，请刷新页面</option>';
+    return;
+  }
+  let html = '<option value="">请选择出生地（真太阳时必需）…</option>';
+  if (ALLOW_NO_CORRECTION) html += '<option value="none">不修正（按所填时间直接排盘，仅用于对照古籍命例）</option>';
+  const groups = {};
+  data.places.forEach(p => { (groups[p.region] = groups[p.region] || []).push(p); });
+  Object.keys(groups).forEach(r => {
+    html += `<optgroup label="${esc(r)}">` + groups[r].map(p => `<option value="${esc(p.id)}">${esc(p.name)}（${lonText(p.lon)}）</option>`).join('') + '</optgroup>';
+  });
+  html += '<option value="manual">手动输入经度…</option>';
+  sel.innerHTML = html;
+  const tz = document.getElementById(PLACE_ID + 'Tz');
+  if (tz) tz.innerHTML = data.timezones.map(z => `<option value="${esc(z)}">${esc(z)}</option>`).join('');
+  if (ALLOW_NO_CORRECTION) sel.value = 'none';
+  onPlaceChange();
+}
+
+function setPlaceNone() {
+  const sel = document.getElementById(PLACE_ID);
+  if (sel && ALLOW_NO_CORRECTION) { sel.value = 'none'; onPlaceChange(); }
+}
+
+function onPlaceChange() {
+  const sel = document.getElementById(PLACE_ID);
+  const manual = document.getElementById(PLACE_ID + 'Manual');
+  if (sel && manual) manual.style.display = sel.value === 'manual' ? 'block' : 'none';
+}
+
+// 返回提交给后端的出生地字段；没选或输入不合法时抛出提示文字
+function getPlacePayload() {
+  const v = document.getElementById(PLACE_ID).value;
+  if (!v) throw new Error('请选择出生地：真太阳时需要出生地经度，未选择不能排盘');
+  if (v === 'manual') {
+    const lon = parseFloat(document.getElementById(PLACE_ID + 'Lon').value);
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw new Error('经度应在 -180 到 180 之间（东经为正，西经为负）');
+    return { longitude: lon, timezone: document.getElementById(PLACE_ID + 'Tz').value };
+  }
+  return { placeId: v };
+}
+
+let calHintSeq = 0;
+async function updateCalHint() {
+  const box = document.getElementById(PLACE_ID + 'CalHint');
+  const dateStr = (document.getElementById(DATE_ID) || {}).value;
+  if (!box) return;
+  if (!dateStr) { box.innerHTML = ''; return; }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const seq = ++calHintSeq;
+  try {
+    const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
+    const j = await res.json();
+    if (seq !== calHintSeq) return; // 已有更新的请求
+    if (!j.success) { box.textContent = j.error || ''; return; }
+    const h = j.data;
+    const leaps = [h.yearLeap, h.date.yearLeap].filter((l, i, a) => l.month > 0 && a.findIndex(x => x.lunarYear === l.lunarYear) === i);
+    const badges = leaps.map(l => `<span style="display:inline-block;padding:1px 8px;margin-right:6px;background:#8b0000;color:#fff;border-radius:10px;font-weight:700;">${esc(l.ganZhi)}年${esc(l.text)}</span>`).join('');
+    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>`;
+  } catch (e) { if (seq === calHintSeq) box.textContent = ''; }
+}
+
+function lonText(lon) { return lon >= 0 ? `东经 ${lon}°` : `西经 ${-lon}°`; }
+function fmtDeltaSec(sec) {
+  const s = Math.round(sec), a = Math.abs(s);
+  return (s < 0 ? '−' : '+') + Math.floor(a / 60) + '分' + String(a % 60).padStart(2, '0') + '秒';
+}
+function fmtUtcOffset(min) {
+  const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
+  return 'UTC' + (min < 0 ? '−' : '+') + h + (m ? ':' + String(m).padStart(2, '0') : '');
+}
+
+// 真太阳时核定卡片：把换算的每一步都列出来，便于核对
+function solarTimeCardHTML(st) {
+  if (!st) return '';
+  const eff = st.effective || {};
+  const effStr = `${eff.year}-${String(eff.month).padStart(2, '0')}-${String(eff.day).padStart(2, '0')} ${String(eff.hour).padStart(2, '0')}:${String(eff.minute).padStart(2, '0')}`;
+  const notes = (st.notes || []).map(n => `<div>· ${esc(n)}</div>`).join('');
+  if (!st.applied) {
+    return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #b8860b;background:#fff8e6;border-radius:8px;font-size:0.9em;">
+      <strong style="color:#8b0000;">⚠ 未做真太阳时修正</strong>：按所填钟表时间 ${esc(st.clock)} 直接排盘（排盘采用 ${esc(effStr)}${st.rolledToNextDay ? '，23 时起算第二天子时，已进位' : ''}）。${notes}</div>`;
+  }
+  const row = (k, v) => `<tr><td style="padding:3px 10px 3px 0;color:#666;white-space:nowrap;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
+  const dst = st.dstMin ? row('夏令时修正', `${fmtDeltaSec(st.dstCorrectionSec)}（当时实行夏令时 +${st.dstMin} 分钟）`) : '';
+  return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #2d6a2e;background:#f4f9f4;border-radius:8px;font-size:0.9em;">
+    <div style="margin-bottom:6px;"><span style="display:inline-block;padding:1px 10px;background:#2d6a2e;color:#fff;border-radius:10px;font-weight:700;">真太阳时</span>
+      <strong style="margin-left:8px;">${esc(st.solarTime)}</strong>
+      <span style="margin-left:8px;color:#555;">（${esc(st.placeName)}，${lonText(st.longitude)}）</span></div>
+    <table style="border-collapse:collapse;">
+      ${row('钟表时间', `${esc(st.clock)}　${esc(st.timezone)}，${fmtUtcOffset(st.utcOffsetMin)}`)}
+      ${row('经度修正', `(${st.longitude}° − 标准经线 ${st.stdMeridian}°) × 4 分/度 = ${fmtDeltaSec(st.lonCorrectionSec)}`)}
+      ${dst}
+      ${row('均时差', `${fmtDeltaSec(st.equationOfTimeSec)}（视太阳时 − 平太阳时）`)}
+      ${row('合计', `${fmtDeltaSec(st.totalSec)} ➔ 真太阳时 ${esc(st.solarTime)}`)}
+      ${row('排盘采用', `<strong style="color:#8b0000;">${esc(effStr)}</strong>${st.rolledToNextDay ? '　<span style="color:#8b0000;font-weight:700;">真太阳时已过 23:00，按第二天子时进位</span>' : ''}`)}
+    </table>
+    ${notes ? `<div style="margin-top:4px;color:#8b4500;">${notes}</div>` : ''}
+    <div style="margin-top:6px;color:#777;font-size:0.85em;">依据：真太阳时 = UTC + 经度×4 分/度 + 均时差；均时差用 NOAA 算法（误差约数秒）；时区与夏令时取自 IANA 时区库；城市经度为公开地理坐标（约 0.01°），需要更精确可手动输入经度；真太阳时 ≥ 23:00 起算第二天子时。</div>
+  </div>`;
+}
+
+// 页面初始化：加载出生地列表并显示当前日期的闰月提示（放在常量定义之后）
+window.placesReady = loadPlaces();
+updateCalHint();
+
 async function adminCalculate() {
   const dateStr = document.getElementById('adminBirthDate').value;
   const timeStr = document.getElementById('adminBirthTime').value;
@@ -1731,6 +1860,8 @@ async function adminCalculate() {
   const panel = document.getElementById('adminResultPanel');
 
   if (!dateStr || !timeStr) { alert('请输入完整的公历出生日期和时间'); return; }
+  let placePayload;
+  try { placePayload = getPlacePayload(); } catch (e) { alert(e.message); return; }
 
   const [y, m, d] = dateStr.split('-').map(Number);
   const [hh, mm] = timeStr.split(':').map(Number);
@@ -1743,7 +1874,7 @@ async function adminCalculate() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({
-        year: y, month: m, day: d, hour: hh, minute: mm || 0, gender
+        year: y, month: m, day: d, hour: hh, minute: mm || 0, gender, ...placePayload
       })
     });
     const result = await res.json();
@@ -1773,7 +1904,7 @@ function renderAdminVerificationResult(d) {
   const tw = d.tiaowen || {};
   const qin = d.qinqi || {};
 
-  let html = `<div style="margin-bottom:20px;padding:14px;background:#fbf9f5;border:2px solid var(--c-gold);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  let html = solarTimeCardHTML(d.solarTime) + `<div style="margin-bottom:20px;padding:14px;background:#fbf9f5;border:2px solid var(--c-gold);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
     <div>
       <span style="font-size:1.15em;font-weight:700;color:var(--c-red);">命盘验算报告 · ${input.year}年${input.month}月${input.day}日 ${String(input.hour).padStart(2,'0')}:${String(input.minute||0).padStart(2,'0')} (${esc(input.gender)})</span>
       <span style="margin-left:12px;font-size:0.9em;color:var(--c-brown);">农历 ${lunar.yearInGanZhi || ''}年 ${lunar.monthInGanZhi || ''}月 ${lunar.dayInGanZhi || ''}日 ${lunar.timeInGanZhi || ''}时</span>
@@ -2200,8 +2331,8 @@ function openAdminPanel() {
   tabs.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
   const calcTab = document.getElementById('adminCalculateTab');
   if (calcTab) calcTab.style.display = 'block';
-  // 自动触发验算，呈现 13 步骤全景推导
-  adminCalculate();
+  // 自动触发验算，呈现 13 步骤全景推导（等出生地列表加载完，避免“未选择出生地”的误报）
+  (window.placesReady || Promise.resolve()).then(() => adminCalculate());
 }
 
 function closeAdminPanel() {
@@ -2506,6 +2637,8 @@ async function loadAdminGuestRecords() {
 function verifyRecordFromTable(birthDate, birthTime, gender) {
   switchAdminTab('calculate');
   if (birthDate) document.getElementById('adminBirthDate').value = birthDate;
+  setPlaceNone(); // 记录里存的是当时排盘采用的时间，按原样复现
+  updateCalHint();
   if (birthTime) {
     const parts = birthTime.split(':');
     document.getElementById('adminBirthTime').value = (parts[0] || '12').padStart(2, '0') + ':' + (parts[1] || '00').padStart(2, '0');

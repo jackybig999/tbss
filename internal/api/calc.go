@@ -47,6 +47,15 @@ type CalcRequest struct {
 	VideoBasis   int    `json:"videoBasis"` // 视频法：已选定的四位基数（可选，0 表示不演算）
 	DaughtersN   *int   `json:"daughters_n"`
 	ChildCount   *int   `json:"child_count"`
+
+	// 出生地：用 placeId（出生地表里的 id）或 longitude+timezone 指定后，按真太阳时排盘；
+	// 都不给（或 placeId 为 "none"）则按所填钟表时间直接排盘。
+	PlaceID   string   `json:"placeId"`
+	Longitude *float64 `json:"longitude"`
+	Timezone  string   `json:"timezone"`
+
+	// Solar 是换算结果（由 resolveBirthTime 填写）；此时 Year…Minute 已被替换为实际排盘用的日期时分。
+	Solar *engine.SolarTimeResult `json:"-"`
 }
 
 func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
@@ -63,7 +72,52 @@ func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	if req.Gender != "男" && req.Gender != "女" {
 		return nil, fmt.Errorf("性别必须是 男 或 女")
 	}
+	if err := resolveBirthTime(&req); err != nil {
+		return nil, err
+	}
 	return &req, nil
+}
+
+// resolveBirthTime 把钟表时间换算为真太阳时（有出生地时），并按“真太阳时 ≥ 23:00 算第二天子时”
+// 把 Year…Minute 改写成实际排盘用的日期时分，换算过程保存在 req.Solar 里供前端标注。
+func resolveBirthTime(req *CalcRequest) error {
+	var res engine.SolarTimeResult
+	switch {
+	case req.PlaceID != "" && req.PlaceID != "none":
+		p, ok := engine.FindPlace(req.PlaceID)
+		if !ok {
+			return fmt.Errorf("未知的出生地 %q", req.PlaceID)
+		}
+		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: req.Year, Month: req.Month, Day: req.Day, Hour: req.Hour, Minute: req.Minute, Longitude: p.Lon, Timezone: p.TZ})
+		if err != nil {
+			return err
+		}
+		r.PlaceName = p.Name
+		res = r
+	case req.Longitude != nil:
+		tz := req.Timezone
+		if tz == "" {
+			tz = "Asia/Shanghai"
+		}
+		if !engine.IsAllowedTimezone(tz) {
+			return fmt.Errorf("不支持的时区 %q", tz)
+		}
+		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: req.Year, Month: req.Month, Day: req.Day, Hour: req.Hour, Minute: req.Minute, Longitude: *req.Longitude, Timezone: tz})
+		if err != nil {
+			return err
+		}
+		r.PlaceName = "手动输入经度"
+		res = r
+	default:
+		res = engine.NoCorrection(req.Year, req.Month, req.Day, req.Hour, req.Minute)
+	}
+	e := res.Effective
+	if err := validateBirthInput(e.Year, e.Month, e.Day, e.Hour, e.Minute); err != nil {
+		return fmt.Errorf("换算后的排盘时间无效: %w", err)
+	}
+	req.Year, req.Month, req.Day, req.Hour, req.Minute = e.Year, e.Month, e.Day, e.Hour, e.Minute
+	req.Solar = &res
+	return nil
 }
 
 // maxAge 是接口接受的最大岁数。第三方历法库 lunar-go 在年份过大时会在持有全局锁的
@@ -332,6 +386,7 @@ func HandleCalculationResult(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
+			"solarTime":       req.Solar,
 			"input":           calcResult.Input,
 			"lunar":           calcResult.Lunar,
 			"sizhu":           calcResult.Sizhu,

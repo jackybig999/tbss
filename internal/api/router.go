@@ -66,6 +66,14 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 		}
 		api.POST("/calculate", calculationLimiter.Middleware(), HandleCalculationResult)
 
+		// 历法辅助：出生地表（真太阳时用）与输入日期时的闰月/农历提示
+		cal := api.Group("/calendar")
+		cal.Use(calculationLimiter.Middleware())
+		{
+			cal.GET("/places", HandleCalendarPlaces)
+			cal.GET("/info", HandleCalendarInfo)
+		}
+
 		// 坤集表数据与匹配
 		kj := api.Group("/kunji")
 		{

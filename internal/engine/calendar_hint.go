@@ -1,0 +1,81 @@
+package engine
+
+import (
+	"fmt"
+
+	"github.com/6tail/lunar-go/calendar"
+)
+
+// LeapInfo 某农历年的闰月信息。Month 为 0 表示该年无闰月。
+type LeapInfo struct {
+	LunarYear int    `json:"lunarYear"`
+	GanZhi    string `json:"ganZhi"`
+	Month     int    `json:"month"`
+	Text      string `json:"text"`  // 如“闰4月”，无闰月时为空
+	Start     string `json:"start"` // 闰月首日（公历 yyyy-mm-dd）
+	End       string `json:"end"`   // 闰月末日（公历 yyyy-mm-dd）
+}
+
+// CalendarHint 输入出生日期时的历法提示：该公历年对应的农历年有无闰月，以及所选日期自己的农历。
+type CalendarHint struct {
+	SolarYear int      `json:"solarYear"`
+	YearLeap  LeapInfo `json:"yearLeap"` // 与公历年同号的农历年（春节到次年春节）
+	Date      struct {
+		LunarYear   int      `json:"lunarYear"`
+		GanZhi      string   `json:"ganZhi"`
+		MonthText   string   `json:"monthText"` // 如“闰四月”“二月”
+		DayText     string   `json:"dayText"`
+		IsLeapMonth bool     `json:"isLeapMonth"`
+		YearLeap    LeapInfo `json:"yearLeap"` // 所选日期所属农历年的闰月
+	} `json:"date"`
+	Text string `json:"text"` // 直接给界面显示的一句话
+}
+
+func leapInfoOfLunarYear(ly int) LeapInfo {
+	y := calendar.NewLunarYear(ly)
+	info := LeapInfo{LunarYear: ly, GanZhi: y.GetGanZhi()}
+	n := y.GetLeapMonth()
+	if n == 0 {
+		return info
+	}
+	info.Month = n
+	info.Text = fmt.Sprintf("闰%d月", n)
+	m := y.GetMonth(-n)
+	if m != nil {
+		first := calendar.NewSolarFromJulianDay(m.GetFirstJulianDay())
+		last := calendar.NewSolarFromJulianDay(m.GetFirstJulianDay() + float64(m.GetDayCount()-1))
+		info.Start, info.End = first.ToYmd(), last.ToYmd()
+	}
+	return info
+}
+
+func (l LeapInfo) describe() string {
+	if l.Month == 0 {
+		return fmt.Sprintf("%s年无闰月", l.GanZhi)
+	}
+	return fmt.Sprintf("%s年有%s（公历 %s 至 %s）", l.GanZhi, l.Text, l.Start, l.End)
+}
+
+// GetCalendarHint 年份须已通过 1000–3000 校验（lunar-go 年份过大会持锁 panic，见 api.validateBirthInput）。
+func GetCalendarHint(year, month, day int) CalendarHint {
+	var h CalendarHint
+	h.SolarYear = year
+	h.YearLeap = leapInfoOfLunarYear(year)
+
+	lunar := calendar.NewSolar(year, month, day, 12, 0, 0).GetLunar()
+	h.Date.LunarYear = lunar.GetYear()
+	h.Date.GanZhi = lunar.GetYearInGanZhi()
+	h.Date.MonthText = lunar.GetMonthInChinese() + "月"
+	h.Date.DayText = lunar.GetDayInChinese()
+	h.Date.IsLeapMonth = lunar.GetMonth() < 0
+	h.Date.YearLeap = leapInfoOfLunarYear(lunar.GetYear())
+
+	h.Text = fmt.Sprintf("公历 %d 年：%s。所选日期为农历%s年%s%s", year, h.YearLeap.describe(), h.Date.GanZhi, h.Date.MonthText, h.Date.DayText)
+	if h.Date.IsLeapMonth {
+		h.Text += "（正是闰月）"
+	}
+	if h.Date.LunarYear != year {
+		h.Text += fmt.Sprintf("；该日期所属农历%s年：%s", h.Date.GanZhi, h.Date.YearLeap.describe())
+	}
+	return h
+}

@@ -1013,28 +1013,20 @@ body {
     <div class="form-grid">
       <div class="form-group">
         <label>出生日期（公历）</label>
-        <input type="date" id="birthDate" value="1990-05-15">
+        <input type="date" id="birthDate" value="1990-05-15" onchange="updateCalHint()">
+        <div id="birthPlaceCalHint" style="margin-top:6px;font-size:0.85em;line-height:1.6;"></div>
       </div>
       <div class="form-group">
-        <label>出生时辰</label>
-        <select id="birthShiChen" onchange="onShiChenChange()">
-          <option value="0">子时 (23:00-01:00)</option>
-          <option value="2">丑时 (01:00-03:00)</option>
-          <option value="4">寅时 (03:00-05:00)</option>
-          <option value="6">卯时 (05:00-07:00)</option>
-          <option value="8">辰时 (07:00-09:00)</option>
-          <option value="10">巳时 (09:00-11:00)</option>
-          <option value="12" selected>午时 (11:00-13:00)</option>
-          <option value="14">未时 (13:00-15:00)</option>
-          <option value="16">申时 (15:00-17:00)</option>
-          <option value="18">酉时 (17:00-19:00)</option>
-          <option value="20">戌时 (19:00-21:00)</option>
-          <option value="22">亥时 (21:00-23:00)</option>
-        </select>
+        <label>出生时间（钟表时间，24 小时制）</label>
+        <input type="time" id="birthTime" value="12:30">
       </div>
       <div class="form-group">
-        <label>分钟</label>
-        <input type="number" id="birthMinute" value="30" min="0" max="59" placeholder="0-59">
+        <label>出生地（用于真太阳时）</label>
+        <select id="birthPlace" onchange="onPlaceChange()"><option value="">加载出生地…</option></select>
+        <div id="birthPlaceManual" style="display:none;margin-top:6px;">
+          经度 <input type="number" id="birthPlaceLon" step="0.01" min="-180" max="180" placeholder="东经为正，如 116.41" style="width:150px;">
+          时区 <select id="birthPlaceTz"></select>
+        </div>
       </div>
       <div class="form-group">
         <label>性别</label>
@@ -1044,7 +1036,7 @@ body {
         </div>
       </div>
     </div>
-    <div class="form-note">按钟表时间（北京时间）排盘；真太阳时校正暂未支持，因此不提供该选项。</div>
+    <div class="form-note">按<strong>真太阳时</strong>排盘：请填出生时的钟表时间（当时当地使用的时间）并选择出生地，系统按出生地经度、均时差和当年的夏令时换算；真太阳时过 23:00 算第二天子时。换算的每一步会显示在结果最上方。</div>
     <details class="facts-panel" id="factsPanel">
       <summary>已知六亲（选填，用于核对初刻）</summary>
       <div class="facts-hint">填写后，系统会把年柱、日柱按六亲爻链算出的“初刻”与你填的生肖比对，给出需从初刻顺推几格。<br>坤集表每格相差 50，十二格一周必能对上，所以<strong>单个亲属对上不能证明考准</strong>；多个亲属都在同一格才有参考价值。</div>
@@ -1794,28 +1786,132 @@ function renderZhiNianBranch(st) {
 function getGender() {
   return document.querySelector('.gender-option.active').dataset.val;
 }
-function onShiChenChange() {
-  const sc = document.getElementById('birthShiChen');
-  if (!sc) return;
-  const hour = parseInt(sc.value, 10);
-  const labels = {
-    0:'子时',2:'丑时',4:'寅时',6:'卯时',8:'辰时',10:'巳时',
-    12:'午时',14:'未时',16:'申时',18:'酉时',20:'戌时',22:'亥时'
-  };
-  sc.title = labels[hour] || '';
+// ================= 渲染 =================
+
+// ================= 出生地 / 真太阳时 / 闰月提示（数据与换算都在后端，这里只负责显示） =================
+
+const PLACE_ID = 'birthPlace';       // 出生地下拉框 id
+const DATE_ID = 'birthDate';         // 出生日期输入框 id
+const ALLOW_NO_CORRECTION = false; // 是否提供“不修正”选项（后台对照古籍命例用）
+
+async function loadPlaces() {
+  const sel = document.getElementById(PLACE_ID);
+  if (!sel) return;
+  let data;
+  try {
+    const res = await fetch(`${API_BASE}/calendar/places`);
+    data = (await res.json()).data;
+  } catch (e) {
+    sel.innerHTML = '<option value="">出生地列表加载失败，请刷新页面</option>';
+    return;
+  }
+  let html = '<option value="">请选择出生地（真太阳时必需）…</option>';
+  if (ALLOW_NO_CORRECTION) html += '<option value="none">不修正（按所填时间直接排盘，仅用于对照古籍命例）</option>';
+  const groups = {};
+  data.places.forEach(p => { (groups[p.region] = groups[p.region] || []).push(p); });
+  Object.keys(groups).forEach(r => {
+    html += `<optgroup label="${esc(r)}">` + groups[r].map(p => `<option value="${esc(p.id)}">${esc(p.name)}（${lonText(p.lon)}）</option>`).join('') + '</optgroup>';
+  });
+  html += '<option value="manual">手动输入经度…</option>';
+  sel.innerHTML = html;
+  const tz = document.getElementById(PLACE_ID + 'Tz');
+  if (tz) tz.innerHTML = data.timezones.map(z => `<option value="${esc(z)}">${esc(z)}</option>`).join('');
+  if (ALLOW_NO_CORRECTION) sel.value = 'none';
+  onPlaceChange();
 }
 
-// ================= 渲染 =================
+function onPlaceChange() {
+  const sel = document.getElementById(PLACE_ID);
+  const manual = document.getElementById(PLACE_ID + 'Manual');
+  if (sel && manual) manual.style.display = sel.value === 'manual' ? 'block' : 'none';
+}
+
+// 返回提交给后端的出生地字段；没选或输入不合法时抛出提示文字
+function getPlacePayload() {
+  const v = document.getElementById(PLACE_ID).value;
+  if (!v) throw new Error('请选择出生地：真太阳时需要出生地经度，未选择不能排盘');
+  if (v === 'manual') {
+    const lon = parseFloat(document.getElementById(PLACE_ID + 'Lon').value);
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw new Error('经度应在 -180 到 180 之间（东经为正，西经为负）');
+    return { longitude: lon, timezone: document.getElementById(PLACE_ID + 'Tz').value };
+  }
+  return { placeId: v };
+}
+
+let calHintSeq = 0;
+async function updateCalHint() {
+  const box = document.getElementById(PLACE_ID + 'CalHint');
+  const dateStr = (document.getElementById(DATE_ID) || {}).value;
+  if (!box) return;
+  if (!dateStr) { box.innerHTML = ''; return; }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const seq = ++calHintSeq;
+  try {
+    const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
+    const j = await res.json();
+    if (seq !== calHintSeq) return; // 已有更新的请求
+    if (!j.success) { box.textContent = j.error || ''; return; }
+    const h = j.data;
+    const leaps = [h.yearLeap, h.date.yearLeap].filter((l, i, a) => l.month > 0 && a.findIndex(x => x.lunarYear === l.lunarYear) === i);
+    const badges = leaps.map(l => `<span style="display:inline-block;padding:1px 8px;margin-right:6px;background:#8b0000;color:#fff;border-radius:10px;font-weight:700;">${esc(l.ganZhi)}年${esc(l.text)}</span>`).join('');
+    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>`;
+  } catch (e) { if (seq === calHintSeq) box.textContent = ''; }
+}
+
+function lonText(lon) { return lon >= 0 ? `东经 ${lon}°` : `西经 ${-lon}°`; }
+function fmtDeltaSec(sec) {
+  const s = Math.round(sec), a = Math.abs(s);
+  return (s < 0 ? '−' : '+') + Math.floor(a / 60) + '分' + String(a % 60).padStart(2, '0') + '秒';
+}
+function fmtUtcOffset(min) {
+  const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
+  return 'UTC' + (min < 0 ? '−' : '+') + h + (m ? ':' + String(m).padStart(2, '0') : '');
+}
+
+// 真太阳时核定卡片：把换算的每一步都列出来，便于核对
+function solarTimeCardHTML(st) {
+  if (!st) return '';
+  const eff = st.effective || {};
+  const effStr = `${eff.year}-${String(eff.month).padStart(2, '0')}-${String(eff.day).padStart(2, '0')} ${String(eff.hour).padStart(2, '0')}:${String(eff.minute).padStart(2, '0')}`;
+  const notes = (st.notes || []).map(n => `<div>· ${esc(n)}</div>`).join('');
+  if (!st.applied) {
+    return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #b8860b;background:#fff8e6;border-radius:8px;font-size:0.9em;">
+      <strong style="color:#8b0000;">⚠ 未做真太阳时修正</strong>：按所填钟表时间 ${esc(st.clock)} 直接排盘（排盘采用 ${esc(effStr)}${st.rolledToNextDay ? '，23 时起算第二天子时，已进位' : ''}）。${notes}</div>`;
+  }
+  const row = (k, v) => `<tr><td style="padding:3px 10px 3px 0;color:#666;white-space:nowrap;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
+  const dst = st.dstMin ? row('夏令时修正', `${fmtDeltaSec(st.dstCorrectionSec)}（当时实行夏令时 +${st.dstMin} 分钟）`) : '';
+  return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #2d6a2e;background:#f4f9f4;border-radius:8px;font-size:0.9em;">
+    <div style="margin-bottom:6px;"><span style="display:inline-block;padding:1px 10px;background:#2d6a2e;color:#fff;border-radius:10px;font-weight:700;">真太阳时</span>
+      <strong style="margin-left:8px;">${esc(st.solarTime)}</strong>
+      <span style="margin-left:8px;color:#555;">（${esc(st.placeName)}，${lonText(st.longitude)}）</span></div>
+    <table style="border-collapse:collapse;">
+      ${row('钟表时间', `${esc(st.clock)}　${esc(st.timezone)}，${fmtUtcOffset(st.utcOffsetMin)}`)}
+      ${row('经度修正', `(${st.longitude}° − 标准经线 ${st.stdMeridian}°) × 4 分/度 = ${fmtDeltaSec(st.lonCorrectionSec)}`)}
+      ${dst}
+      ${row('均时差', `${fmtDeltaSec(st.equationOfTimeSec)}（视太阳时 − 平太阳时）`)}
+      ${row('合计', `${fmtDeltaSec(st.totalSec)} ➔ 真太阳时 ${esc(st.solarTime)}`)}
+      ${row('排盘采用', `<strong style="color:#8b0000;">${esc(effStr)}</strong>${st.rolledToNextDay ? '　<span style="color:#8b0000;font-weight:700;">真太阳时已过 23:00，按第二天子时进位</span>' : ''}`)}
+    </table>
+    ${notes ? `<div style="margin-top:4px;color:#8b4500;">${notes}</div>` : ''}
+    <div style="margin-top:6px;color:#777;font-size:0.85em;">依据：真太阳时 = UTC + 经度×4 分/度 + 均时差；均时差用 NOAA 算法（误差约数秒）；时区与夏令时取自 IANA 时区库；城市经度为公开地理坐标（约 0.01°），需要更精确可手动输入经度；真太阳时 ≥ 23:00 起算第二天子时。</div>
+  </div>`;
+}
+
+// 页面初始化：加载出生地列表并显示当前日期的闰月提示（放在常量定义之后）
+window.placesReady = loadPlaces();
+updateCalHint();
 
 async function calculate() {
   const dateStr = document.getElementById('birthDate').value;
-  const hour = parseInt(document.getElementById('birthShiChen').value, 10);
-  const minute = parseInt(document.getElementById('birthMinute').value || '0', 10);
+  const timeStr = document.getElementById('birthTime').value;
   const gender = getGender();
 
   if (!dateStr) { alert('请输入出生日期'); return; }
-  if (!Number.isFinite(hour) || hour < 0 || hour > 23) { alert('请选择出生时辰'); return; }
-  if (!Number.isFinite(minute) || minute < 0 || minute > 59) { alert('分钟无效'); return; }
+  if (!timeStr) { alert('请输入出生时间'); return; }
+  const [hour, minute] = timeStr.split(':').map(Number);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23 || !Number.isFinite(minute) || minute < 0 || minute > 59) { alert('出生时间无效'); return; }
+  let placePayload;
+  try { placePayload = getPlacePayload(); } catch (e) { alert(e.message); return; }
 
   const [y,m,d] = dateStr.split('-').map(Number);
 
@@ -1834,7 +1930,7 @@ async function calculate() {
     const res = await fetch(`${API_BASE}/calculation/result`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ year: y, month: m, day: d, hour, minute: minute || 0, gender, ...facts })
+      body: JSON.stringify({ year: y, month: m, day: d, hour, minute: minute || 0, gender, ...placePayload, ...facts })
     });
     const result = await res.json();
     if (!result.success) {
@@ -1850,6 +1946,7 @@ async function calculate() {
         getMonthInChinese: () => data.lunar.monthInChinese,
         getDayInChinese: () => data.lunar.dayInChinese
       },
+      solarTime: data.solarTime,
       sizhu: data.sizhu,
       baziNums: data.baziNums,
       guaInfo: data.guaInfo,
@@ -1920,7 +2017,7 @@ function renderResult(data) {
   const panel = document.getElementById('resultPanel');
   panel.classList.add('show');
 
-  const { solar, lunar, sizhu, baziNums, guaInfo, yuanTang, xianTianLines, houTianLines, houTianName, huNei, huWai, huNeiLines, huWaiLines, huGuaHe, shiYing, nayinInfo, huangJi, huangJiCalc, zhiYun, gender, y, m, d, hh, mm, shiChen, yaoHours, qinqi } = data;
+  const { solarTime, solar, lunar, sizhu, baziNums, guaInfo, yuanTang, xianTianLines, houTianLines, houTianName, huNei, huWai, huNeiLines, huWaiLines, huGuaHe, shiYing, nayinInfo, huangJi, huangJiCalc, zhiYun, gender, y, m, d, hh, mm, shiChen, yaoHours, qinqi } = data;
 
   // 判断用户类型
   const isAdmin = currentUser && (currentUser.type === 'admin' || currentUser.role === 'super');
@@ -1934,7 +2031,7 @@ function renderResult(data) {
       <div class="section-header">起四柱（排八字）</div>
       <div class="section-body">
         <div class="sizhu-info-bar">
-          公历：${y}年${esc(m)}月${d}日 ${String(hh).padStart(2,'0')}:${String(mm||0).padStart(2,'0')}
+          排盘采用（${solarTime && solarTime.applied ? '真太阳时' : '钟表时间'}）：${y}年${esc(m)}月${d}日 ${String(hh).padStart(2,'0')}:${String(mm||0).padStart(2,'0')}
           <span class="sep">|</span>
           农历：${lunar.getYearInGanZhi()}年 ${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}
           <span class="sep">|</span>
@@ -2219,7 +2316,7 @@ function renderResult(data) {
   })();
 
   // 用户端结果展示：严格屏蔽复杂推导演算法式，仅展示排盘结果、命盘条文与逐年流年断语
-  panel.innerHTML = sizhuHTML + tiaowenHTML;
+  panel.innerHTML = solarTimeCardHTML(solarTime) + sizhuHTML + tiaowenHTML;
   setTimeout(() => panel.scrollIntoView({behavior:'smooth'}), 100);
 }
 
