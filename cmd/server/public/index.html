@@ -1347,12 +1347,16 @@ async function doChangePassword() {
 
   errorEl.textContent = '修改中...';
   try {
-    const res = await apiFetch(`${API_BASE}/auth/change-password`, {
+    const res = await fetch(`${API_BASE}/auth/change-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() }, // 不用 apiFetch：旧密码错误返回 401，会被它当成登录过期而强制登出
       body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
     });
     const data = await res.json();
+    if (res.status === 403) {
+      errorEl.textContent = '登录已过期，请重新登录后再改密码';
+      return;
+    }
     if (!data.success) {
       errorEl.textContent = data.error;
       return;

@@ -966,6 +966,30 @@ body {
   </div>
 </div>
 
+<!-- 修改密码弹窗（JS 见 openChangePasswordModal / doChangePassword） -->
+<div class="auth-overlay hidden" id="changePasswordOverlay">
+  <div class="auth-modal" style="max-width:380px;">
+    <h2>修改密码</h2>
+    <form onsubmit="event.preventDefault(); doChangePassword();">
+      <div class="form-group">
+        <label>旧密码</label>
+        <input type="password" id="cpOldPassword" placeholder="请输入旧密码" autocomplete="current-password" required>
+      </div>
+      <div class="form-group">
+        <label>新密码</label>
+        <input type="password" id="cpNewPassword" placeholder="至少6位" autocomplete="new-password" required>
+      </div>
+      <div class="form-group">
+        <label>确认新密码</label>
+        <input type="password" id="cpConfirmPassword" placeholder="再次输入新密码" autocomplete="new-password" required>
+      </div>
+      <div class="auth-error" id="cpError"></div>
+      <button type="submit" class="btn-primary">确 认 修 改</button>
+      <button type="button" class="btn-secondary" onclick="closeChangePasswordModal()" style="display:block;width:100%;margin-top:10px;">取 消</button>
+    </form>
+  </div>
+</div>
+
 <div class="header">
   <div class="bagua-decor">
     <span class="bagua-char">乾</span>
@@ -999,6 +1023,7 @@ body {
         <div class="admin-sidebar-item" onclick="switchAdminTab('mlData')">其他规则</div>
         <div class="admin-sidebar-item" onclick="switchAdminTab('calculate')">测算验算</div>
         <div class="admin-sidebar-item admin-only-tab" style="display:none;" onclick="switchAdminTab('dbBrowser')">数据库</div>
+        <div class="admin-sidebar-item" onclick="openChangePasswordModal()">修改密码</div>
         <div class="admin-sidebar-close" onclick="doLogout()">退出系统</div>
       </div>
       <div class="admin-main">
@@ -1370,12 +1395,16 @@ async function doChangePassword() {
 
   errorEl.textContent = '修改中...';
   try {
-    const res = await apiFetch(`${API_BASE}/auth/change-password`, {
+    const res = await fetch(`${API_BASE}/auth/change-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() }, // 不用 apiFetch：旧密码错误返回 401，会被它当成登录过期而强制登出
       body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
     });
     const data = await res.json();
+    if (res.status === 403) {
+      errorEl.textContent = '登录已过期，请重新登录后再改密码';
+      return;
+    }
     if (!data.success) {
       errorEl.textContent = data.error;
       return;
