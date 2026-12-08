@@ -25,8 +25,9 @@ func initTestEnv(t *testing.T) {
 	userdataPath := filepath.Join("..", "..", "database", "userdata.db")
 	isolatedMldataPath := filepath.Join(testDBDir, "mldata.db")
 	isolatedUserdataPath := filepath.Join(testDBDir, "userdata.db")
-	copySQLiteFiles(t, mldataPath, isolatedMldataPath)
-	copySQLiteFiles(t, userdataPath, isolatedUserdataPath)
+	copySQLiteFiles(t, mldataPath, isolatedMldataPath, false)
+	// 用户库不入 Git（.gitignore），干净克隆/CI 里没有；缺失时从空库起，由 InitDatabases 建表。
+	copySQLiteFiles(t, userdataPath, isolatedUserdataPath, true)
 	t.Setenv("MLDATA_PATH", isolatedMldataPath)
 	t.Setenv("USERDATA_PATH", isolatedUserdataPath)
 	t.Setenv("JWT_SECRET", "test-only-jwt-secret-with-at-least-32-bytes")
@@ -52,12 +53,16 @@ func initTestEnv(t *testing.T) {
 	}
 }
 
-func copySQLiteFiles(t *testing.T, source, destination string) {
+// copySQLiteFiles 复制 SQLite 主文件及 -wal/-shm。optional 为 true 时，主文件不存在就跳过（目标库将被新建）。
+func copySQLiteFiles(t *testing.T, source, destination string, optional bool) {
 	t.Helper()
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		data, err := os.ReadFile(source + suffix)
 		if err != nil {
-			if suffix != "" && os.IsNotExist(err) {
+			if os.IsNotExist(err) && (suffix != "" || optional) {
+				if suffix == "" {
+					return // 主文件缺失：不复制 -wal/-shm，避免孤立的日志文件
+				}
 				continue
 			}
 			t.Fatalf("读取测试数据库副本源 %s 失败: %v", source+suffix, err)
