@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/6tail/lunar-go/calendar"
+	"tbgo/internal/pillars"
 )
 
 var (
@@ -452,20 +453,8 @@ func pureTopDown(isQian, female, winterHalf bool) bool {
 	return !female && !winterHalf
 }
 
-// IsWinterHalf 出生日是否在冬至（含当日）之后、夏至之前。与 lunar-go 的 GetTimeNineStar 同一判断：
-// 当年农历年内的“冬至”≤当日<“夏至”，或当日≥下一个冬至（DONG_ZHI）。
-func IsWinterHalf(lunar *calendar.Lunar) bool {
-	if lunar == nil {
-		return false
-	}
-	table := lunar.GetJieQiTable()
-	ymd := lunar.GetSolar().ToYmd()
-	dz, xz, dz2 := table["冬至"], table["夏至"], table["DONG_ZHI"]
-	if dz == nil || xz == nil || dz2 == nil {
-		return false
-	}
-	return (ymd >= dz.ToYmd() && ymd < xz.ToYmd()) || ymd >= dz2.ToYmd()
-}
+// IsWinterHalf 见 pillars.IsWinterHalf。
+func IsWinterHalf(lunar *calendar.Lunar) bool { return pillars.IsWinterHalf(lunar) }
 
 // GetYuanTang 卦起元堂动爻定位
 func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {

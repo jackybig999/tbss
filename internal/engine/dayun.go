@@ -2,6 +2,7 @@ package engine
 
 import (
 	"github.com/6tail/lunar-go/calendar"
+	"tbgo/internal/pillars"
 )
 
 // ZhiYunItem 阳九阴六大运管年推演项
@@ -120,15 +121,7 @@ func SplitGz(gz string) (gan, zhi string) {
 	return "", ""
 }
 
-type DaYunRow struct {
-	Index     int    `json:"index"`
-	GanZhi    string `json:"ganZhi"`
-	StartYear int    `json:"startYear"`
-	EndYear   int    `json:"endYear"`
-	StartAge  int    `json:"startAge"`
-	EndAge    int    `json:"endAge"`
-	TiaowenNo int    `json:"tiaowen_no"`
-}
+type DaYunRow = pillars.DaYunRow
 
 type SingleLiuNian struct {
 	GanZhi    string `json:"ganZhi"`
@@ -161,38 +154,8 @@ func ListDaYun(year, month, day, hour, minute int, gender string) []DaYunRow {
 	return ListDaYunAt(MomentFromClock(year, month, day, hour, minute), gender)
 }
 
-// ListDaYunAt 大运的顺逆（年干阴阳）、起运的节令与岁数、各步干支都取决于出生的绝对时刻与节气交接时刻，
-// 所以只用 BirthMoment 的 Jieqi*（北京时间的绝对时刻），不用真太阳时——否则出生地与北京时间落在节气两侧时，
-// 大运会按错误的年柱、月柱推排。
-func ListDaYunAt(bm BirthMoment, gender string) []DaYunRow {
-	solar := calendar.NewSolar(bm.JieqiYear, bm.JieqiMonth, bm.JieqiDay, bm.JieqiHour, bm.JieqiMinute, bm.JieqiSecond)
-	lunar := solar.GetLunar()
-	eightChar := lunar.GetEightChar()
-	genderInt := 1
-	if gender == "女" {
-		genderInt = 0
-	}
-	yun := eightChar.GetYun(genderInt)
-	if yun == nil {
-		return nil
-	}
-	dys := yun.GetDaYun()
-	var res []DaYunRow
-	for i, d := range dys {
-		gz := d.GetGanZhi()
-		if len([]rune(gz)) == 2 {
-			res = append(res, DaYunRow{
-				Index:     i,
-				GanZhi:    gz,
-				StartYear: d.GetStartYear(),
-				EndYear:   d.GetEndYear(),
-				StartAge:  d.GetStartAge(),
-				EndAge:    d.GetEndAge(),
-			})
-		}
-	}
-	return res
-}
+// ListDaYunAt 见 pillars.ListDaYunAt。
+func ListDaYunAt(bm BirthMoment, gender string) []DaYunRow { return pillars.ListDaYunAt(bm, gender) }
 
 // DayunTiaowen 计算张椿来大运流年取数全表
 func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string, age int) DayunResult {
