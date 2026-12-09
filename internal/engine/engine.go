@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+
+	"tbgo/internal/pillars"
 	"tbgo/internal/storage"
 )
 
@@ -38,18 +40,37 @@ type FullCalcResult struct {
 	Jiaze           JiazeResult            `json:"jiaze"`
 }
 
-// CalculateFull 执行纯Go全步骤排盘演算
+// CalculateFull 执行纯Go全步骤排盘演算（钟表时间即两套时间：古籍命例与旧接口的口径）。
 func CalculateFull(year, month, day, hour, minute int, gender string) FullCalcResult {
 	return CalculateFullAt(MomentFromClock(year, month, day, hour, minute), gender)
 }
 
-// CalculateFullAt 按 BirthMoment 排盘：年、月柱用节气交接的绝对时刻，日、时柱及其后的排盘用真太阳时。
+// CalculateFullAt 按 BirthMoment 排盘：先交给四柱模块求 Chart，再 CalculateFromChart。
 func CalculateFullAt(bm BirthMoment, gender string) FullCalcResult {
-	year, month, day, hour, minute := bm.Year, bm.Month, bm.Day, bm.Hour, bm.Minute
-	sizhu, lunar, lunarJie := GetSiZhuAt(bm)
+	return CalculateFromChart(mustChartAt(bm), gender)
+}
+
+// mustChartAt 年柱按立春换年，立春年只会是绝对时刻所在公历年或前一年；对不上说明历法库或口径被破坏，
+// 属于程序错误，直接 panic（HTTP 路径走 pillars.Compute，错误会作为 400/500 返回，不经过这里）。
+func mustChartAt(bm BirthMoment) *pillars.Chart {
+	ch, err := pillars.ChartAt(bm)
+	if err != nil {
+		panic("engine: 四柱换算失败: " + err.Error())
+	}
+	return ch
+}
+
+// CalculateFromChart 按四柱模块给出的 Chart 排盘。四柱、农历、冬夏半年都取自 Chart，
+// 元运与六亲起卦的“年”用 Chart.LiChunYear（立春干支年数），不用真太阳时的公历年。
+// 日、时柱之后的排盘（元堂取爻、起卦）用 Chart.Moment 的真太阳时。
+func CalculateFromChart(ch *pillars.Chart, gender string) FullCalcResult {
+	bm := ch.Moment
+	year, month, day, hour, minute := bm.Year, bm.Month, bm.Day, bm.Hour, bm.Minute // 真太阳时（仅用于回显与取爻）
+	liChunYear := ch.LiChunYear
+	sizhu, lunar := ch.SiZhu, ch.Lunar
 	baziNums := GetBaZiNums(sizhu)
-	guaInfo := GetQiGua(sizhu, baziNums, gender, year)
-	guaInfo.WinterHalf = IsWinterHalf(lunarJie) // 冬至/夏至按出生日期比较（含冬至当日），不精确到时刻
+	guaInfo := GetQiGua(sizhu, baziNums, gender, liChunYear)
+	guaInfo.WinterHalf = ch.WinterHalf // 冬至/夏至按出生日期比较（含冬至当日），不精确到时刻
 	guaInfo.YangMonth = IsYangMonthZhi(sizhu.Yue.Zhi)
 	yuanTang := GetYuanTang(guaInfo, hour, gender, month)
 	yuanTang.KeepYao = BianKeepsYao(guaInfo, yuanTang.Yao)
@@ -71,19 +92,19 @@ func CalculateFullAt(bm BirthMoment, gender string) FullCalcResult {
 	zhiYun := GetZhiYun(guaInfo, yuanTang, guaInfo.Lines, houTianLines)
 
 	pillarGua := PillarGuaSet{
-		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, sizhu.Nian.Gan, year, gender),
-		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, sizhu.Nian.Gan, year, gender),
-		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, sizhu.Nian.Gan, year, gender),
-		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, sizhu.Nian.Gan, year, gender),
+		Fumu:    PillarQiGua(sizhu.Nian.Gan, sizhu.Nian.Zhi, sizhu.Nian.Gan, liChunYear, gender),
+		Xiongdi: PillarQiGua(sizhu.Yue.Gan, sizhu.Yue.Zhi, sizhu.Nian.Gan, liChunYear, gender),
+		Fuqi:    PillarQiGua(sizhu.Ri.Gan, sizhu.Ri.Zhi, sizhu.Nian.Gan, liChunYear, gender),
+		Zinv:    PillarQiGua(sizhu.Shi.Gan, sizhu.Shi.Zhi, sizhu.Nian.Gan, liChunYear, gender),
 	}
 
 	lunarInfo := map[string]interface{}{
-		"year":           lunar.GetYear(),
-		"month":          lunar.GetMonth(),
-		"day":            lunar.GetDay(),
-		"monthInChinese": lunar.GetMonthInChinese(),     // 前端“农历”行直接取用，如 四、闰四
-		"dayInChinese":   lunar.GetDayInChinese(),       // 如 廿一
-		"yearInGanZhi":   lunar.GetYearInGanZhi(),       // 农历年干支（春节换年）；年柱另见 sizhu（立春换年）
+		"year":           lunar.Year,
+		"month":          lunar.Month,
+		"day":            lunar.Day,
+		"monthInChinese": lunar.MonthInChinese,          // 前端“农历”行直接取用，如 四、闰四
+		"dayInChinese":   lunar.DayInChinese,            // 如 廿一
+		"yearInGanZhi":   lunar.YearInGanZhi,            // 农历年干支（春节换年）；年柱另见 sizhu（立春换年）
 		"monthInGanZhi":  sizhu.Yue.Gan + sizhu.Yue.Zhi, // 与四柱一致（节令按绝对时刻）
 		"dayInGanZhi":    sizhu.Ri.Gan + sizhu.Ri.Zhi,
 		"timeInGanZhi":   sizhu.Shi.Gan + sizhu.Shi.Zhi,
@@ -332,15 +353,15 @@ type AssemblyExtra struct {
 	IsLeap      bool
 	QueryTime   string
 	Qinqi       map[string]any
-	// Moment 是排盘用的出生时刻（真太阳时 + 绝对时刻）。为空时按 Input* 当作钟表时间，两套时间相同。
-	Moment *BirthMoment
+	// Chart 是四柱模块给出的出生时刻与立春年（大运、流年基年用）。为空时按 Input* 当作钟表时间，两套时间相同。
+	Chart *pillars.Chart
 }
 
-func (e AssemblyExtra) moment() BirthMoment {
-	if e.Moment != nil {
-		return *e.Moment
+func (e AssemblyExtra) chart() *pillars.Chart {
+	if e.Chart != nil {
+		return e.Chart
 	}
-	return MomentFromClock(e.InputYear, e.InputMonth, e.InputDay, e.InputHour, e.InputMinute)
+	return mustChartAt(MomentFromClock(e.InputYear, e.InputMonth, e.InputDay, e.InputHour, e.InputMinute))
 }
 
 func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) TiaowenAssembly {
@@ -413,7 +434,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	}
 
 	// 大运与1-80岁流年
-	dayun := DayunTiaowenAt(sizhu, extra.moment(), gender, extra.Age)
+	dayun := DayunTiaowenAt(sizhu, extra.chart(), gender, extra.Age)
 	seenLiu := make(map[int]bool)
 	var liuNos []int
 	if dayun.Current != nil && dayun.Current.TiaowenNo > 0 {
@@ -455,7 +476,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	kaoke8 := ComputeKaoke8(sizhu, gender, facts)
 
 	// 张椿来演算法式起数
-	zhang := ComputeZhangQishuAt(sizhu, gender, extra.moment())
+	zhang := ComputeZhangQishuAt(sizhu, gender, extra.chart().Moment)
 
 	// 派系标注
 	gName := ""

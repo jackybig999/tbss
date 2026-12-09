@@ -159,12 +159,15 @@ func ListDaYunAt(bm BirthMoment, gender string) []DaYunRow { return pillars.List
 
 // DayunTiaowen 计算张椿来大运流年取数全表
 func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string, age int) DayunResult {
-	return DayunTiaowenAt(sizhu, MomentFromClock(year, month, day, hour, minute), gender, age)
+	return DayunTiaowenAt(sizhu, mustChartAt(MomentFromClock(year, month, day, hour, minute)), gender, age)
 }
 
 // DayunTiaowenAt 同 DayunTiaowen，但大运按出生的绝对时刻推排（见 ListDaYunAt）。
-func DayunTiaowenAt(sizhu SiZhu, bm BirthMoment, gender string, age int) DayunResult {
-	year := bm.Year
+// 流年的基年是 Chart.LiChunYear（立春干支年数）：岁数 a 对应的流年 = 立春年 + a，
+// 不用真太阳时的公历年——立春前出生的人（含 1 月、2 月初），其“出生年”是前一年。
+func DayunTiaowenAt(sizhu SiZhu, ch *pillars.Chart, gender string, age int) DayunResult {
+	bm := ch.Moment
+	year := ch.LiChunYear
 	if gender != "女" {
 		gender = "男"
 	}

@@ -92,6 +92,13 @@ func Compute(in Input) (*Chart, error) {
 	return chartFromSolar(res)
 }
 
+// ChartAt 由已确定的出生时刻（BirthMoment）求 Chart，不做出生地换算与出生时间校验：
+// 供古籍命例回测与旧的“钟表时间即两套时间”接口使用，Solar 字段为空值。调用方须保证日期已过 ValidateClock。
+func ChartAt(m BirthMoment) (*Chart, error) {
+	sz, lunarDay, lunarJie := GetSiZhuAt(m)
+	return newChart(SolarTimeResult{}, m, sz, lunarDay, lunarJie)
+}
+
 func chartFromSolar(res SolarTimeResult) (*Chart, error) {
 	m := res.Moment()
 	sz, lunarDay, lunarJie := GetSiZhuAt(m)

@@ -246,7 +246,8 @@ func GetTianXuanDiZhuan(lines []int) []int {
 	return res
 }
 
-// GetYuanYun 根据年份判定三元
+// GetYuanYun 根据年份判定三元。year 必须是立春干支年数（pillars.Chart.LiChunYear），不是公历年：
+// 1984-01-15 出生者年柱是癸亥（1983 年），属中元；1984-02-05 立春后才是甲子（1984 年）下元。
 func GetYuanYun(year int) string {
 	if year >= 1864 && year <= 1923 {
 		return "上元"

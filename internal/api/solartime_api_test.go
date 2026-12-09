@@ -133,11 +133,11 @@ func TestJieqiUsesAbsoluteInstantButHourUsesSolarTime(t *testing.T) {
 	if req.Solar.Instant.Day != clock.GetDay() || req.Solar.Instant.Hour != clock.GetHour() {
 		t.Errorf("绝对时刻(北京时间)应等于所填钟表时间: %+v vs %s", req.Solar.Instant, clock.ToYmdHms())
 	}
-	calc := engine.CalculateFullAt(req.Moment, "男")
+	calc := engine.CalculateFromChart(req.Chart, "男")
 	if calc.Sizhu.Nian.Gan+calc.Sizhu.Nian.Zhi != "癸卯" || calc.Sizhu.Yue.Zhi != "寅" {
 		t.Errorf("立春后年柱应为癸卯、月柱寅月（按绝对时刻），实际 %v %v", calc.Sizhu.Nian, calc.Sizhu.Yue)
 	}
-	naive := engine.CalculateFull(req.Moment.Year, req.Moment.Month, req.Moment.Day, req.Moment.Hour, req.Moment.Minute, "男")
+	naive := engine.CalculateFull(req.Chart.Moment.Year, req.Chart.Moment.Month, req.Chart.Moment.Day, req.Chart.Moment.Hour, req.Chart.Moment.Minute, "男")
 	if naive.Sizhu.Nian.Gan+naive.Sizhu.Nian.Zhi != "壬寅" || naive.Sizhu.Yue.Zhi != "丑" {
 		t.Fatalf("测试前提不成立：真太阳时应仍在立春之前（壬寅年丑月），实际 %v %v", naive.Sizhu.Nian, naive.Sizhu.Yue)
 	}
@@ -158,7 +158,7 @@ func TestNoPlaceKeepsLegacyPillars(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := engine.CalculateFullAt(req.Moment, "男").Sizhu
+		got := engine.CalculateFromChart(req.Chart, "男").Sizhu
 		old, _ := engine.GetSiZhu(c[0], c[1], c[2], c[3], c[4])
 		if got != old {
 			t.Errorf("%v 无出生地四柱 %+v 与旧口径 %+v 不一致", c, got, old)
@@ -176,9 +176,9 @@ func TestDaYunUsesAbsoluteInstant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := engine.ListDaYunAt(req.Moment, "男")
+	got := req.Chart.DaYun("男")
 	sameInstant := engine.ListDaYun(clock.GetYear(), clock.GetMonth(), clock.GetDay(), clock.GetHour(), clock.GetMinute(), "男")
-	wrong := engine.ListDaYun(req.Moment.Year, req.Moment.Month, req.Moment.Day, req.Moment.Hour, req.Moment.Minute, "男")
+	wrong := engine.ListDaYun(req.Chart.Moment.Year, req.Chart.Moment.Month, req.Chart.Moment.Day, req.Chart.Moment.Hour, req.Chart.Moment.Minute, "男")
 	if len(got) == 0 || len(got) != len(sameInstant) {
 		t.Fatalf("大运行数异常: %d vs %d", len(got), len(sameInstant))
 	}
@@ -191,9 +191,9 @@ func TestDaYunUsesAbsoluteInstant(t *testing.T) {
 		t.Fatalf("测试前提不成立：按真太阳时（壬寅年丑月）推排的大运应与正确结果不同: %+v / %+v", got[:2], wrong[:2])
 	}
 	// 经整条装配链（AssembleTiaowen → 张椿来大运）也要走同一时刻
-	calc := engine.CalculateFullAt(req.Moment, "男")
+	calc := engine.CalculateFromChart(req.Chart, "男")
 	tw := engine.AssembleTiaowen(calc.Sizhu, &calc.GuaInfo, engine.AssemblyExtra{
-		Gender: "男", InputYear: req.Year, InputMonth: req.Month, InputDay: req.Day, InputHour: req.Hour, InputMinute: req.Minute, Moment: &req.Moment,
+		Gender: "男", InputYear: req.Year, InputMonth: req.Month, InputDay: req.Day, InputHour: req.Hour, InputMinute: req.Minute, Chart: req.Chart,
 	})
 	if len(tw.LiuNian.Dayun) == 0 || tw.LiuNian.Dayun[0].GanZhi != sameInstant[0].GanZhi {
 		t.Errorf("装配链的大运应与绝对时刻一致: %+v", tw.LiuNian.Dayun)

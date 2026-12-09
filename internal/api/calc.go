@@ -45,8 +45,8 @@ type CalcRequest struct {
 	ChildCount   *int   `json:"child_count"`
 
 	// 以下两项由 resolveBirthTime 填写：换算过程，以及排盘用的出生时刻（Year…Minute 已被替换为真太阳时）。
-	Solar  *pillars.SolarTimeResult `json:"-"`
-	Moment pillars.BirthMoment      `json:"-"`
+	Solar *pillars.SolarTimeResult `json:"-"`
+	Chart *pillars.Chart           `json:"-"` // 四柱模块的结果：四柱、真太阳时刻、立春年（排盘只认它）
 }
 
 func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
@@ -74,7 +74,7 @@ func resolveBirthTime(req *CalcRequest) error {
 		return err
 	}
 	req.Solar = &b.Solar
-	req.Moment = b.Moment
+	req.Chart = b.Chart
 	req.Year, req.Month, req.Day, req.Hour, req.Minute = b.Moment.Year, b.Moment.Month, b.Moment.Day, b.Moment.Hour, b.Moment.Minute
 	return nil
 }
@@ -156,7 +156,7 @@ func buildQinqiBlock(sizhu engine.SiZhu, req *CalcRequest) map[string]any {
 		return res
 	}
 
-	qinGua := engine.QinGuaFromSizhu(sizhu, req.Year, gender)
+	qinGua := engine.QinGuaFromSizhu(sizhu, req.Chart.LiChunYear, gender)
 	slim := func(g *engine.PillarGuaItem) map[string]any {
 		if g == nil {
 			return nil
@@ -207,9 +207,9 @@ func HandleCalculationResult(c *gin.Context) {
 		return
 	}
 
-	calcResult := engine.CalculateFullAt(req.Moment, req.Gender)
+	calcResult := engine.CalculateFromChart(req.Chart, req.Gender)
 	qinqi := buildQinqiBlock(calcResult.Sizhu, req)
-	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Year, req.Gender)
+	liuqinChuKe := engine.LiuqinChuKe(calcResult.Sizhu, req.Chart.LiChunYear, req.Gender)
 	engine.AttachFacts(liuqinChuKe, engine.KaokeFacts{FatherZodiac: req.FatherZodiac, MotherZodiac: req.MotherZodiac, SpouseZodiac: req.SpouseZodiac})
 	huangJiKaoKe := engine.HuangJiKaoKeMother(calcResult.Sizhu, req.MotherZodiac)                                                 // 未填母亲生肖时为 nil
 	videoMethod := engine.VideoMethod(calcResult.Sizhu, req.VideoBasis)                                                           // 独立流派，未验证
@@ -237,7 +237,7 @@ func HandleCalculationResult(c *gin.Context) {
 		Age:         req.Age,
 		BenMing:     req.BenMing,
 		ZhiYun:      calcResult.ZhiYun,
-		Moment:      &req.Moment,
+		Chart:       req.Chart,
 		InputYear:   req.Year,
 		InputMonth:  req.Month,
 		InputDay:    req.Day,
@@ -367,7 +367,7 @@ func HandleHuangJi(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}
-	calc := engine.CalculateFullAt(b.Moment, gender)
+	calc := engine.CalculateFromChart(b.Chart, gender)
 	res := engine.CalculateHuangJi(calc.Sizhu, age)
 	c.JSON(http.StatusOK, res)
 }
@@ -434,7 +434,7 @@ func HandleCalibrate(c *gin.Context) {
 		return
 	}
 	clock := req.BirthInput // 用户填写的钟表时间与出生地，考刻记录按它保存
-	calc := engine.CalculateFullAt(birth.Moment, req.Gender)
+	calc := engine.CalculateFromChart(birth.Chart, req.Gender)
 	facts := engine.KaokeFacts{
 		FatherZodiac: req.FatherZodiac,
 		MotherZodiac: req.MotherZodiac,
