@@ -92,9 +92,16 @@ func Compute(in Input) (*Chart, error) {
 	return chartFromSolar(res)
 }
 
-// ChartAt 由已确定的出生时刻（BirthMoment）求 Chart，不做出生地换算与出生时间校验：
-// 供古籍命例回测与旧的“钟表时间即两套时间”接口使用，Solar 字段为空值。调用方须保证日期已过 ValidateClock。
+// ChartAt 由已确定的出生时刻（BirthMoment）求 Chart，不做出生地换算：
+// 供古籍命例回测与旧的“钟表时间即两套时间”接口使用，Solar 字段为空值。
+// 两套时间都先过 ValidateClock：年份超出 1000–3000 时 lunar-go 会持全局锁 panic 且不释放（§11.6）。
 func ChartAt(m BirthMoment) (*Chart, error) {
+	if err := ValidateClock(m.Year, m.Month, m.Day, m.Hour, m.Minute); err != nil {
+		return nil, err
+	}
+	if err := ValidateClock(m.JieqiYear, m.JieqiMonth, m.JieqiDay, m.JieqiHour, m.JieqiMinute); err != nil {
+		return nil, fmt.Errorf("绝对时刻无效: %w", err)
+	}
 	sz, lunarDay, lunarJie := GetSiZhuAt(m)
 	return newChart(SolarTimeResult{}, m, sz, lunarDay, lunarJie)
 }

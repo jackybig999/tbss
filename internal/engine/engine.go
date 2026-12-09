@@ -51,7 +51,7 @@ func CalculateFullAt(bm BirthMoment, gender string) FullCalcResult {
 }
 
 // mustChartAt 年柱按立春换年，立春年只会是绝对时刻所在公历年或前一年；对不上说明历法库或口径被破坏，
-// 属于程序错误，直接 panic（HTTP 路径走 pillars.Compute，错误会作为 400/500 返回，不经过这里）。
+// 属于程序错误，直接 panic（HTTP 路径走 pillars.Compute，错误由 api 映射为 400，不经过这里）。
 func mustChartAt(bm BirthMoment) *pillars.Chart {
 	ch, err := pillars.ChartAt(bm)
 	if err != nil {
@@ -434,7 +434,8 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	}
 
 	// 大运与1-80岁流年
-	dayun := DayunTiaowenAt(sizhu, extra.chart(), gender, extra.Age)
+	ch := extra.chart() // Chart 为空时按钟表时间现算，只算一次
+	dayun := DayunTiaowenAt(sizhu, ch, gender, extra.Age)
 	seenLiu := make(map[int]bool)
 	var liuNos []int
 	if dayun.Current != nil && dayun.Current.TiaowenNo > 0 {
@@ -476,7 +477,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	kaoke8 := ComputeKaoke8(sizhu, gender, facts)
 
 	// 张椿来演算法式起数
-	zhang := ComputeZhangQishuAt(sizhu, gender, extra.chart().Moment)
+	zhang := ComputeZhangQishuAt(sizhu, gender, ch.Moment)
 
 	// 派系标注
 	gName := ""

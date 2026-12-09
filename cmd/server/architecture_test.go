@@ -60,7 +60,7 @@ func TestPackageDependencyDirection(t *testing.T) {
 func TestBirthTimeHasSingleEntry(t *testing.T) {
 	files, _ := filepath.Glob("../../internal/api/*.go")
 	forbidden := []string{
-		"engine.CalculateFull(", "engine.CalculateFullAt(", "engine.ListDaYun(",
+		"engine.CalculateFull(", "engine.CalculateFullAt(", "engine.ListDaYun(", "engine.DayunTiaowen(", "engine.ComputeZhangQishu(", "engine.MomentFromClock(",
 		"pillars.Compute(", "pillars.ChartAt(", "pillars.ComputeSolarTime(", "pillars.NoCorrection(", "pillars.GetSiZhu(", "pillars.GetSiZhuAt(", "pillars.ListDaYunAt(",
 	}
 	for _, f := range files {

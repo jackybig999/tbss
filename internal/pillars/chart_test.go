@@ -118,3 +118,21 @@ func TestComputeRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+// ChartAt 不校验会让 lunar-go 在年份过大时持锁 panic；两套时间任一超范围都必须返回错误。
+func TestChartAtRejectsOutOfRange(t *testing.T) {
+	good := MomentFromClock(2000, 1, 1, 0, 0)
+	if _, err := ChartAt(good); err != nil {
+		t.Fatal(err)
+	}
+	bad := good
+	bad.Year = 3001
+	if _, err := ChartAt(bad); err == nil {
+		t.Error("真太阳时年份 3001 应被拒绝")
+	}
+	bad = good
+	bad.JieqiYear = 999
+	if _, err := ChartAt(bad); err == nil {
+		t.Error("绝对时刻年份 999 应被拒绝")
+	}
+}

@@ -67,7 +67,7 @@ func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 }
 
 // resolveBirthTime 用统一入口 BirthInput.Resolve 换算出生时间，把结果写回请求：
-// Year…Minute 改为真太阳时，Moment 供排盘使用，Solar 供前端标注换算过程。
+// Year…Minute 改为真太阳时，Chart 供排盘使用，Solar 供前端标注换算过程。
 func resolveBirthTime(req *CalcRequest) error {
 	b, err := req.BirthInput.Resolve()
 	if err != nil {
