@@ -60,6 +60,9 @@ func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
 	if req.Gender != "男" && req.Gender != "女" {
 		return nil, fmt.Errorf("性别必须是 男 或 女")
 	}
+	if err := validateQueryFields(&req); err != nil {
+		return nil, err
+	}
 	if err := resolveBirthTime(&req); err != nil {
 		return nil, err
 	}
@@ -76,6 +79,22 @@ func resolveBirthTime(req *CalcRequest) error {
 	req.Solar = &b.Solar
 	req.Chart = b.Chart
 	req.Year, req.Month, req.Day, req.Hour, req.Minute = b.Moment.Year, b.Moment.Month, b.Moment.Day, b.Moment.Hour, b.Moment.Minute
+	return nil
+}
+
+// validateQueryFields 在信任边界校验求测时柱与农历月日（§11.6）：
+// queryTime 只认空或六十甲子里的两字干支（求测时柱），其余（含日期字符串）一律 400，而不是被引擎静默忽略；
+// lunarMonth 为 0（不填）或 1–12，lunarDay 为 0（不填）或 1–30。
+func validateQueryFields(req *CalcRequest) error {
+	if req.QueryTime != "" && !pillars.IsJiaZi(req.QueryTime) {
+		return fmt.Errorf("queryTime 必须为空或六十甲子中的两字干支（如 甲子），不能是日期")
+	}
+	if req.LunarMonth < 0 || req.LunarMonth > 12 {
+		return fmt.Errorf("lunarMonth 无效(1-12，不填为 0)")
+	}
+	if req.LunarDay < 0 || req.LunarDay > 30 {
+		return fmt.Errorf("lunarDay 无效(1-30，不填为 0)")
+	}
 	return nil
 }
 
@@ -399,6 +418,10 @@ func optionalClaims(c *gin.Context) *storage.CustomClaims {
 	}
 	claims, err := storage.VerifyToken(token[7:])
 	if err != nil {
+		return nil
+	}
+	// 不是鉴权闸门，只决定记录记到谁名下：令牌过期/改密/账号被删（含库错误）一律按游客，免得旧令牌把记录记到别人名下。
+	if err := checkTokenPasswordFingerprint(c.Request.Context(), claims); err != nil {
 		return nil
 	}
 	return claims

@@ -76,24 +76,33 @@ func TestComputeSolarTimeBeijingNoon(t *testing.T) {
 	t.Logf("真太阳时 %s 总差 %.1f 分", r.SolarTime, r.TotalSec/60)
 }
 
-func TestChinaDST1988(t *testing.T) {
-	// 1988-07-01 中国夏令时（+1 小时），UTC+9；真太阳时应比钟表时间再少 60 分钟
+// 系统不考虑夏令时：1988-07-01（中国夏令时期间）与 1988-12-01 的真太阳时−钟表时间只差经度与均时差，
+// 夏令时项恒为 0；只在 Notes 里提示“若所填是夏令时钟表读数，请减 1 小时重填”。
+func TestChinaDST1988IsIgnored(t *testing.T) {
 	r, err := ComputeSolarTime(SolarTimeInput{1988, 7, 1, 12, 0, 120, "Asia/Shanghai"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.DSTMin != 60 || r.UTCOffsetMin != 540 {
-		t.Fatalf("1988-07-01 应在夏令时: 偏移 %d 夏令时 %d", r.UTCOffsetMin, r.DSTMin)
+	if r.DSTMin != 0 || r.DSTCorrectionSec != 0 || r.UTCOffsetMin != 480 || r.StdMeridian != 120 {
+		t.Fatalf("1988-07-01 应按标准时间 UTC+8 换算、夏令时项为 0: %+v", r)
 	}
-	if r.StdMeridian != 120 {
-		t.Errorf("标准经线 %v", r.StdMeridian)
+	if !hasNote(r, "请减 1 小时重填") {
+		t.Errorf("夏令时期间应有提示: %v", r.Notes)
 	}
-	if math.Abs(r.DSTCorrectionSec+3600) > 0.1 {
-		t.Errorf("夏令时修正 %v", r.DSTCorrectionSec)
+	// 与同一年冬季同口径：东经 120° 时，经度修正为 0，合计只剩均时差
+	if math.Abs(r.TotalSec-r.EquationOfTimeSec) > 1e-6 {
+		t.Errorf("东经 120° 按标准时间，合计应等于均时差: %+v", r)
 	}
 	r2, _ := ComputeSolarTime(SolarTimeInput{1988, 12, 1, 12, 0, 120, "Asia/Shanghai"})
-	if r2.DSTMin != 0 {
-		t.Errorf("1988-12 不应在夏令时")
+	if r2.DSTMin != 0 || r2.UTCOffsetMin != 480 || hasNote(r2, "夏令时") {
+		t.Errorf("1988-12 应按标准时间且无夏令时提示: %+v", r2)
+	}
+	// 夏令时切换日的任何钟表时刻（含不存在、重复的）都按标准时间读，不报“不存在/出现两次”
+	for _, c := range []SolarTimeInput{{1986, 9, 14, 1, 30, 120, "Asia/Shanghai"}, {1986, 5, 4, 2, 30, 120, "Asia/Shanghai"}} {
+		r, err := ComputeSolarTime(c)
+		if err != nil || hasNote(r, "出现了两次") || hasNote(r, "并不存在") || r.UTCOffsetMin != 480 {
+			t.Errorf("%+v 应直接按标准时间: %+v %v", c, r, err)
+		}
 	}
 }
 
@@ -198,28 +207,6 @@ func TestRollOverUsesCalendarOfLunarGo(t *testing.T) {
 	}
 }
 
-// 夏令时切换处：春季跳过的钟表时刻不存在、秋季回拨的钟表时刻出现两次，都要给出说明而不是静默处理。
-func TestDSTGapAndFold(t *testing.T) {
-	r, err := ComputeSolarTime(SolarTimeInput{1986, 9, 14, 1, 30, 120, "Asia/Shanghai"}) // 夏令时结束，01:00–02:00 出现两次
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasNote(r, "出现了两次") {
-		t.Errorf("回拨重复时刻应有说明: %v", r.Notes)
-	}
-	r, err = ComputeSolarTime(SolarTimeInput{1986, 5, 4, 2, 30, 120, "Asia/Shanghai"}) // 夏令时开始，02:00–03:00 不存在
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasNote(r, "并不存在") {
-		t.Errorf("被跳过的时刻应有说明: %v", r.Notes)
-	}
-	r, _ = ComputeSolarTime(SolarTimeInput{1986, 9, 14, 3, 30, 120, "Asia/Shanghai"}) // 切换之后的正常时刻
-	if hasNote(r, "出现了两次") || hasNote(r, "并不存在") {
-		t.Errorf("正常时刻不应有切换说明: %v", r.Notes)
-	}
-}
-
 func hasNote(r SolarTimeResult, sub string) bool {
 	for _, n := range r.Notes {
 		if strings.Contains(n, sub) {
@@ -229,18 +216,18 @@ func hasNote(r SolarTimeResult, sub string) bool {
 	return false
 }
 
-// 悉尼（南半球夏令时）、伦敦（夏令时 +1）。
-func TestSouthernAndEuropeDST(t *testing.T) {
+// 海外地点同一口径：悉尼 1 月、伦敦 7 月虽在夏令时，也按标准时间（UTC+10、UTC+0）换算并给提示。
+func TestSouthernAndEuropeDSTIsIgnored(t *testing.T) {
 	r, err := ComputeSolarTime(SolarTimeInput{2023, 1, 15, 12, 0, 151.21, "Australia/Sydney"})
-	if err != nil || r.UTCOffsetMin != 660 || r.DSTMin != 60 || r.StdMeridian != 150 {
+	if err != nil || r.UTCOffsetMin != 600 || r.DSTMin != 0 || r.StdMeridian != 150 || !hasNote(r, "夏令时") {
 		t.Errorf("悉尼 1 月: %+v %v", r, err)
 	}
 	r, _ = ComputeSolarTime(SolarTimeInput{2023, 7, 15, 12, 0, 151.21, "Australia/Sydney"})
-	if r.UTCOffsetMin != 600 || r.DSTMin != 0 {
+	if r.UTCOffsetMin != 600 || r.DSTMin != 0 || hasNote(r, "夏令时") {
 		t.Errorf("悉尼 7 月: %+v", r)
 	}
 	r, _ = ComputeSolarTime(SolarTimeInput{2023, 7, 1, 12, 0, -0.13, "Europe/London"})
-	if r.UTCOffsetMin != 60 || r.DSTMin != 60 || r.StdMeridian != 0 {
+	if r.UTCOffsetMin != 0 || r.DSTMin != 0 || r.StdMeridian != 0 || !hasNote(r, "夏令时") {
 		t.Errorf("伦敦 7 月: %+v", r)
 	}
 }
@@ -277,6 +264,29 @@ func TestTotalMatchesSolarMinusClock(t *testing.T) {
 		solar := civilToUnixSec(y, mo, d, h, mi, s)
 		if math.Abs((solar-clock)-r.TotalSec) > 1.0 {
 			t.Errorf("%+v 真太阳时−钟表 = %.1f 秒，合计 %.1f 秒", c, solar-clock, r.TotalSec)
+		}
+	}
+}
+
+// 夏令时不一定是整 1 小时：标准时偏移取“之前最近一段非夏令时”的偏移，绝对时刻（决定年月柱）才对。
+func TestStandardOffsetForNonHourDST(t *testing.T) {
+	cases := []struct {
+		in      SolarTimeInput
+		offMin  int    // 期望标准时偏移（分钟）
+		instant string // 期望绝对时刻（北京时间）
+	}{
+		{SolarTimeInput{1943, 7, 1, 12, 0, -0.13, "Europe/London"}, 0, "1943-07-01 20:00:00"},      // 双重夏令时 +2，标准时 UTC+0
+		{SolarTimeInput{1941, 10, 1, 12, 0, 114.17, "Asia/Hong_Kong"}, 480, "1941-10-01 12:00:00"}, // 夏令时 +30 分，标准时 UTC+8
+		{SolarTimeInput{1988, 7, 1, 12, 0, 116.41, "Asia/Shanghai"}, 480, "1988-07-01 12:00:00"},   // 整 1 小时的常规情形
+		{SolarTimeInput{2023, 7, 1, 12, 0, -0.13, "Europe/London"}, 0, "2023-07-01 20:00:00"},
+	}
+	for _, c := range cases {
+		r, err := ComputeSolarTime(c.in)
+		if err != nil {
+			t.Fatalf("%+v: %v", c.in, err)
+		}
+		if r.UTCOffsetMin != c.offMin || r.InstantText != c.instant {
+			t.Errorf("%+v: 标准时偏移 %d 分、绝对时刻 %s，期望 %d 分、%s", c.in, r.UTCOffsetMin, r.InstantText, c.offMin, c.instant)
 		}
 	}
 }

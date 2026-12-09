@@ -259,6 +259,13 @@ func AuthMiddleware(requiredType string) gin.HandlerFunc {
 			}
 		}
 
+		// 每次请求都回库比对密码指纹：改过密码后，旧令牌（含被盗的）立即失效，不必等它过期；
+		// 缺指纹的令牌一律 401。代价是每个受保护请求多一次主键查询（用户库连接池 1 个连接，查询很轻）。
+		if err := checkTokenPasswordFingerprint(c.Request.Context(), claims); err != nil {
+			respondTokenFingerprintError(c, err, "鉴权失败")
+			return
+		}
+
 		c.Set("claims", claims)
 		c.Next()
 	}

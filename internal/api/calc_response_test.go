@@ -17,7 +17,7 @@ var calcShapeInputs = []struct{ name, body string }{
 	{"完整事实(男,出生地)", `{"year":1990,"month":5,"day":15,"hour":12,"minute":30,"gender":"男","age":35,"benMing":0,
 		"placeId":"beijing","fatherZodiac":"龙","motherZodiac":"鸡","siblings":3,"brothers":[1,2],
 		"childZodiac":"马","childSex":"男","spouseZodiac":"蛇","lunarMonth":4,"lunarDay":21,"isLeap":false,
-		"queryTime":"2026-06-01","fu_sang":"早","mu_sang":"晚","brothers_n":2,"wife_alive":"在",
+		"queryTime":"甲子","fu_sang":"早","mu_sang":"晚","brothers_n":2,"wife_alive":"在",
 		"sons_n":1,"daughters_n":1,"child_count":2,"videoBasis":1000}`},
 	{"最小输入(女)", `{"year":1985,"month":11,"day":3,"hour":23,"minute":10,"gender":"女","age":0}`},
 	{"男无事实", `{"year":1984,"month":3,"day":27,"hour":8,"minute":0,"gender":"男","age":40}`},

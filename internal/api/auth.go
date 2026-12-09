@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -210,6 +211,11 @@ func HandleAuthMe(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "登录已过期"})
 		return
 	}
+	// 该接口返回用户名、邮箱、角色等资料：改过密码后旧令牌（含被盗的）不能再读（与 AuthMiddleware 同一比对）。
+	if err := checkTokenPasswordFingerprint(c.Request.Context(), claims); err != nil {
+		respondTokenFingerprintError(c, err, "读取资料失败")
+		return
+	}
 
 	if claims.Type == "admin" {
 		adm, err := storage.FindAdminByID(c.Request.Context(), claims.UserId)
@@ -317,6 +323,45 @@ func HandleChangePassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "密码修改成功"})
 }
 
+var (
+	errTokenAccountGone     = errors.New("账号不存在")
+	errTokenPasswordChanged = errors.New("密码已变更")
+)
+
+// checkTokenPasswordFingerprint 回库确认令牌里的密码指纹仍是该账号当前密码哈希的指纹。
+// 缺指纹的令牌（旧版本签发）、指纹对不上（改过密码）一律拒绝：被盗的令牌在改密后立即失效。
+// 返回 errTokenAccountGone / errTokenPasswordChanged 或数据库错误（后者是内部错误，不是令牌的问题）。
+func checkTokenPasswordFingerprint(ctx context.Context, claims *storage.CustomClaims) error {
+	kind := storage.KindUser
+	if claims.Type == "admin" {
+		kind = storage.KindAdmin
+	}
+	pwHash, err := storage.PasswordHashOf(ctx, kind, claims.UserId)
+	if errors.Is(err, storage.ErrNotFound) {
+		return errTokenAccountGone
+	}
+	if err != nil {
+		return err
+	}
+	if claims.PwFp == "" || claims.PwFp != storage.PasswordFingerprint(pwHash) {
+		return errTokenPasswordChanged
+	}
+	return nil
+}
+
+// respondTokenFingerprintError 把 checkTokenPasswordFingerprint 的错误翻成响应：令牌问题 401，数据库问题 500。
+func respondTokenFingerprintError(c *gin.Context, err error, internalMsg string) {
+	switch {
+	case errors.Is(err, errTokenAccountGone):
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
+	case errors.Is(err, errTokenPasswordChanged):
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "error": "密码已变更，请重新登录"})
+	default:
+		respondInternalError(c, "AUTH", err, internalMsg)
+		c.Abort()
+	}
+}
+
 // HandleRefreshToken 滑动会话续期：凭仍有效的令牌换一个新令牌（有效期顺延一个空闲时限）。
 // 过了空闲时限没有续期，令牌自然过期，这里不会再认。续期时回库确认账号仍存在且未停用，
 // 并用库里的最新角色/权限签发，被停用或降权的账号拿不到新令牌；改过密码的账号（令牌里的密码指纹对不上）也拿不到。
@@ -353,22 +398,9 @@ func HandleRefreshToken(c *gin.Context) {
 		return
 	}
 
-	// 密码改过（或令牌里没有密码指纹）就不能再续期：被盗的令牌最多再撑一个空闲时限。
-	kind := storage.KindUser
-	if claims.Type == "admin" {
-		kind = storage.KindAdmin
-	}
-	pwHash, err := storage.PasswordHashOf(c.Request.Context(), kind, claims.UserId)
-	if errors.Is(err, storage.ErrNotFound) {
-		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
-		return
-	}
-	if err != nil {
-		respondInternalError(c, "AUTH", err, "续期失败")
-		return
-	}
-	if claims.PwFp == "" || claims.PwFp != storage.PasswordFingerprint(pwHash) {
-		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "密码已变更，请重新登录"})
+	// 密码改过（或令牌里没有密码指纹）就不能再续期（AuthMiddleware 每次请求也做同一比对，见 checkTokenPasswordFingerprint）。
+	if err := checkTokenPasswordFingerprint(c.Request.Context(), claims); err != nil {
+		respondTokenFingerprintError(c, err, "续期失败")
 		return
 	}
 

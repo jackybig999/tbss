@@ -109,3 +109,24 @@ func TestCalculateRejectsBadInputBeforeEngine(t *testing.T) {
 		}
 	}
 }
+
+// queryTime（求测时柱）只认空或六十甲子；农历月日范围在信任边界校验，非法值 400 而不是被静默忽略。
+func TestCalculateRejectsBadQueryFields(t *testing.T) {
+	f := newFullFixture(t)
+	base := `"year":1990,"month":5,"day":15,"hour":12,"minute":30,"gender":"男","age":0`
+	bad := []string{
+		`"queryTime":"2026-06-01"`, `"queryTime":"甲丑"`, `"queryTime":"甲"`, `"queryTime":"甲子子"`, `"queryTime":" 甲子"`,
+		`"lunarMonth":13,"lunarDay":1`, `"lunarMonth":-1,"lunarDay":1`, `"lunarMonth":4,"lunarDay":31`, `"lunarMonth":4,"lunarDay":-2`,
+	}
+	for _, extra := range bad {
+		if code, _ := f.call("POST", "/api/calculate", "", "{"+base+","+extra+"}"); code != http.StatusBadRequest {
+			t.Errorf("%s 应 400，实际 %d", extra, code)
+		}
+	}
+	good := []string{`"queryTime":""`, `"queryTime":"甲子"`, `"queryTime":"癸亥"`, `"lunarMonth":4,"lunarDay":21`, `"lunarMonth":12,"lunarDay":30`, `"lunarMonth":0,"lunarDay":0`}
+	for _, extra := range good {
+		if code, _ := f.call("POST", "/api/calculate", "", "{"+base+","+extra+"}"); code != http.StatusOK {
+			t.Errorf("%s 应 200，实际 %d", extra, code)
+		}
+	}
+}

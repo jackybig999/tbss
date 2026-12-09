@@ -53,6 +53,22 @@ func initTestEnv(t *testing.T) {
 	}
 }
 
+// superAdminTokenFromDB 用库里超管账号的真实 id 与密码哈希签发令牌：鉴权中间件每次请求都会回库比对密码指纹，
+// 用空指纹或随手写的 id 会被 401 拒绝（这正是它要防的事）。
+func superAdminTokenFromDB(t *testing.T) string {
+	t.Helper()
+	var id int64
+	var hash string
+	if err := storage.UserDB.QueryRow(`SELECT id, password_hash FROM admin WHERE username='superadmin'`).Scan(&id, &hash); err != nil {
+		t.Fatalf("读取超管账号失败: %v", err)
+	}
+	tok, err := storage.GenerateToken(id, "superadmin", "admin", "super", "", hash)
+	if err != nil {
+		t.Fatalf("生成管理员测试令牌失败: %v", err)
+	}
+	return tok
+}
+
 // copySQLiteFiles 复制 SQLite 主文件及 -wal/-shm。optional 为 true 时，主文件不存在就跳过（目标库将被新建）。
 func copySQLiteFiles(t *testing.T, source, destination string, optional bool) {
 	t.Helper()
@@ -708,7 +724,7 @@ func TestHTTPEndpoints(t *testing.T) {
 
 	// 6. 双端登录隔离测试：普通用户访问管理端必须 403 Forbidden
 	userToken, _ := storage.GenerateToken(100, "testuser", "user", "user", "", "")
-	adminToken, _ := storage.GenerateToken(1, "superadmin", "admin", "super", "", "")
+	adminToken := superAdminTokenFromDB(t)
 
 	wUserAccessAdmin := httptest.NewRecorder()
 	reqUserAccessAdmin, _ := http.NewRequest("GET", "/api/admin/stats", nil)
@@ -812,10 +828,7 @@ func TestGuestRecordsRequireAdminAuth(t *testing.T) {
 	if got := request(userToken).Code; got != http.StatusForbidden {
 		t.Fatalf("普通用户游客记录请求状态码 = %d，期望 %d", got, http.StatusForbidden)
 	}
-	adminToken, err := storage.GenerateToken(1, "superadmin", "admin", "super", "", "")
-	if err != nil {
-		t.Fatalf("生成管理员测试令牌失败: %v", err)
-	}
+	adminToken := superAdminTokenFromDB(t)
 	if got := request(adminToken).Code; got != http.StatusOK {
 		t.Fatalf("管理员游客记录请求状态码 = %d，期望 %d", got, http.StatusOK)
 	}

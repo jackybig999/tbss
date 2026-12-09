@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 	"time"
-	_ "time/tzdata" // 内嵌 IANA 时区库：服务器没装 tzdata 也能按历史规则（含 1986–1991 夏令时）换算
+	_ "time/tzdata" // 内嵌 IANA 时区库：服务器没装 tzdata 也能取到各地的标准时偏移与 LMT 年份判断
 
 	"github.com/6tail/lunar-go/SolarUtil"
 	"github.com/6tail/lunar-go/calendar"
@@ -23,12 +23,12 @@ type SolarTimeResult struct {
 	PlaceName         string  `json:"placeName,omitempty"` // 出生地名称（由接口层填写）
 	Clock             string  `json:"clock"`               // 钟表时间 yyyy-mm-dd HH:MM
 	Timezone          string  `json:"timezone"`            // 所用时区
-	UTCOffsetMin      int     `json:"utcOffsetMin"`        // 当时实际偏移（含夏令时），分钟
-	DSTMin            int     `json:"dstMin"`              // 其中夏令时分钟（无则 0）
+	UTCOffsetMin      int     `json:"utcOffsetMin"`        // 标准时偏移（不含夏令时），分钟
+	DSTMin            int     `json:"dstMin"`              // 恒为 0（系统不考虑夏令时，按标准时间换算；键保留以守契约）
 	StdMeridian       float64 `json:"stdMeridian"`         // 时区标准经线（度）
 	Longitude         float64 `json:"longitude"`           // 出生地经度（度）
 	LonCorrectionSec  float64 `json:"lonCorrectionSec"`    // 经度修正（秒）= (经度 − 标准经线) × 240
-	DSTCorrectionSec  float64 `json:"dstCorrectionSec"`    // 夏令时修正（秒）= −夏令时
+	DSTCorrectionSec  float64 `json:"dstCorrectionSec"`    // 恒为 0（同上）
 	EquationOfTimeSec float64 `json:"equationOfTimeSec"`   // 均时差（秒），视太阳时 − 平太阳时
 	TotalSec          float64 `json:"totalSec"`            // 真太阳时 − 钟表时间（秒）
 	SolarTime         string  `json:"solarTime"`           // 真太阳时 yyyy-mm-dd HH:MM:SS
@@ -143,10 +143,30 @@ func zoneAt(loc *time.Location, unix int64) zoneInfo {
 	return zoneInfo{off: off, abbr: name, dst: t.IsDST()}
 }
 
+// standardOffset 求夏令时段内某一时刻（unix 秒）的标准时偏移：沿时区库往回，取最近一段非夏令时的偏移。
+// 夏令时段之前总有一段标准时（最多回溯 64 段）；找不到时退回“实际偏移 − 1 小时”。
+func standardOffset(loc *time.Location, instant int64, cur zoneInfo) int {
+	t := time.Unix(instant, 0).In(loc)
+	for i := 0; i < 64; i++ { // 伦敦 1941–47 冬季也算夏令时，需要回溯十几段
+		start, _ := t.ZoneBounds()
+		if start.IsZero() {
+			break
+		}
+		t = start.Add(-time.Second)
+		if z := zoneAt(loc, t.Unix()); !z.dst {
+			if z.abbr == "LMT" {
+				break // 回溯到了地方平时：那不是标准时，退回下面的兜底
+			}
+			return z.off
+		}
+	}
+	return cur.off - 3600
+}
+
 // resolveZone 由“钟表读数”（把读数当作 UTC 读数得到的秒数 civilSec）找出当时当地的时区偏移。
-// 夏令时切换处可能出现：不存在的钟表时刻（春季跳过的一小时）和出现两次的钟表时刻（秋季回拨的一小时）。
-// 返回 status：0 正常，1 不存在，2 重复。
-func resolveZone(loc *time.Location, civilSec int64) (zoneInfo, int) {
+// 夏令时切换处可能出现不存在的钟表时刻（春季跳过的一小时）和出现两次的钟表时刻（秋季回拨的一小时）；系统不考虑夏令时，
+// 这里只需要得到当时的标准时偏移（两种候选的标准时偏移相同），所以不存在/重复都不再单独提示。
+func resolveZone(loc *time.Location, civilSec int64) zoneInfo {
 	cands := []zoneInfo{zoneAt(loc, civilSec-86400), zoneAt(loc, civilSec+86400)}
 	var valid []zoneInfo
 	seen := map[int]bool{}
@@ -161,22 +181,24 @@ func resolveZone(loc *time.Location, civilSec int64) (zoneInfo, int) {
 	}
 	switch len(valid) {
 	case 1:
-		return valid[0], 0
+		return valid[0]
 	case 0:
-		return cands[0], 1 // 不存在：按切换前的偏移理解（钟表跳过去了）
+		return cands[0] // 不存在：按切换前的偏移理解（钟表跳过去了）
 	}
-	// 重复：取先出现的那一次（偏移较大的，即夏令时那一次），并提示用户
+	// 重复：取先出现的那一次（偏移较大的，即夏令时那一次）；标准时偏移相同，不影响换算
 	if valid[0].off >= valid[1].off {
-		return valid[0], 2
+		return valid[0]
 	}
-	return valid[1], 2
+	return valid[1]
 }
 
 // ComputeSolarTime 把钟表时间换算为真太阳时，并按“真太阳时 ≥ 23:00 算第二天子时”给出实际排盘用的日期时分。
 //
 //	真太阳时 = UTC + 经度×4 分/度 + 均时差
 //
-// UTC 由 IANA 时区库按该地该日的实际偏移（含历史夏令时）还原，所以不需要另外判断夏令时。
+// UTC 由 IANA 时区库给出的该地该日**标准时**偏移还原。**系统不考虑夏令时**（2026-12-09 使用者决定）：
+// 一律把所填钟表时间当作标准时间；出生时当地若实行夏令时，请使用者自己把钟表时间减 1 小时再填，
+// 换算说明（Notes）与 ChinaDSTNote 会给出提示与案例。
 // 时区库里早于标准时制度的年份记为 LMT（地方平时）：此时钟表读数本身就是出生地的地方平均太阳时，
 // 只需再加均时差，不再做经度修正。
 func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
@@ -196,17 +218,19 @@ func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
 	}
 
 	civilSec := math.Round(civilToUnixSec(in.Year, in.Month, in.Day, in.Hour, in.Minute, 0))
-	zone, status := resolveZone(loc, int64(civilSec))
-	off := zone.off
+	zone := resolveZone(loc, int64(civilSec))
 	lmt := zone.abbr == "LMT"
+	// 夏令时不还原：偏移取标准时偏移。夏令时不一定是整 1 小时（伦敦 1941–47 双重夏令时 +2、香港 +30 分、新加坡 +20 分），
+	// 所以不用“实际偏移 − 3600”，而是沿时区库往回找该时刻之前最近一段非夏令时的偏移。
+	wasDST := zone.dst && !lmt
+	std := zone.off
+	if wasDST {
+		std = standardOffset(loc, int64(civilSec)-int64(zone.off), zone)
+	}
 	if lmt {
-		off = int(math.Round(in.Longitude * 240)) // 地方平时：钟表读数 = 出生地平均太阳时
+		std = int(math.Round(in.Longitude * 240)) // 地方平时：钟表读数 = 出生地平均太阳时
 	}
-	dst := 0
-	if zone.dst && !lmt {
-		dst = 3600 // 本项目支持的时区里夏令时均为整一小时
-	}
-	std := off - dst
+	off := std
 
 	utcSec := civilSec - float64(off)
 	eot := equationOfTimeAt(utcSec)
@@ -221,7 +245,7 @@ func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
 	r.Clock = fmt.Sprintf("%04d-%02d-%02d %02d:%02d", in.Year, in.Month, in.Day, in.Hour, in.Minute)
 	r.Timezone = in.Timezone
 	r.UTCOffsetMin = off / 60
-	r.DSTMin = dst / 60
+	r.DSTMin = 0 // 恒为 0：系统不考虑夏令时，键为保持契约而保留
 	r.Longitude = in.Longitude
 	if lmt {
 		r.StdMeridian = in.Longitude // 地方平时：标准经线就是出生地自己的经线，经度修正为 0
@@ -229,7 +253,7 @@ func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
 		r.StdMeridian = float64(std) / 3600 * 15
 	}
 	r.LonCorrectionSec = (in.Longitude - r.StdMeridian) * 240
-	r.DSTCorrectionSec = -float64(dst)
+	r.DSTCorrectionSec = 0
 	r.EquationOfTimeSec = eot
 	r.TotalSec = r.LonCorrectionSec + r.DSTCorrectionSec + eot
 	r.SolarTime = fmt.Sprintf("%04d-%02d-%02d %02d:%02d:%02d", sy, sm, sd, sh, smin, ss)
@@ -244,11 +268,8 @@ func ComputeSolarTime(in SolarTimeInput) (SolarTimeResult, error) {
 	r.Effective.Year, r.Effective.Month, r.Effective.Day = ey, em, ed
 	r.Effective.Hour, r.Effective.Minute = eh, smin
 
-	switch status {
-	case 1:
-		r.Notes = append(r.Notes, fmt.Sprintf("所填钟表时刻 %02d:%02d 在该地该日夏令时开始时被跳过（并不存在），已按切换前的时间理解", in.Hour, in.Minute))
-	case 2:
-		r.Notes = append(r.Notes, fmt.Sprintf("所填钟表时刻 %02d:%02d 在该地该日夏令时结束时出现了两次，已按先出现的一次（夏令时）换算；若实为第二次，真太阳时应再晚 1 小时，可能落在不同时辰", in.Hour, in.Minute))
+	if wasDST {
+		r.Notes = append(r.Notes, fmt.Sprintf("该地该日实行夏令时（钟表比标准时早，通常 1 小时）。系统不考虑夏令时，按所填时间当作标准时间换算；若 %02d:%02d 是夏令时钟表读数，请减 1 小时重填，例：16:50 请填 15:50", in.Hour, in.Minute))
 	}
 	if lmt {
 		r.Notes = append(r.Notes, "该日期早于标准时制度，钟表读数按出生地地方平时（当地平均太阳时）处理，只加均时差，不做经度修正")

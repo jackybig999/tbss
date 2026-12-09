@@ -477,6 +477,8 @@ $.data.solarTime.instant.year : number
 $.data.solarTime.instantText : string
 $.data.solarTime.lonCorrectionSec : number
 $.data.solarTime.longitude : number
+$.data.solarTime.notes : array
+$.data.solarTime.notes[] : string
 $.data.solarTime.placeName : string
 $.data.solarTime.rolledToNextDay : bool
 $.data.solarTime.solarHour : number

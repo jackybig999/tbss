@@ -98,7 +98,7 @@ function solarTimeCardHTML(st) {
       <strong style="color:#8b0000;">⚠ 未做真太阳时修正</strong>：按所填钟表时间 ${esc(st.clock)} 直接排盘（排盘采用 ${esc(effStr)}${st.rolledToNextDay ? '，23 时起算第二天子时，已进位' : ''}）。${notes}</div>`;
   }
   const row = (k, v) => `<tr><td style="padding:3px 10px 3px 0;color:#666;white-space:nowrap;">${k}</td><td style="padding:3px 0;">${v}</td></tr>`;
-  const dst = st.dstMin ? row('夏令时修正', `${fmtDeltaSec(st.dstCorrectionSec)}（当时实行夏令时 +${st.dstMin} 分钟）`) : '';
+  const dst = ''; // 系统不考虑夏令时（按标准时间换算），夏令时项恒为 0，不显示；提示在换算说明里
   return `<div style="margin-bottom:14px;padding:10px 14px;border:2px solid #2d6a2e;background:#f4f9f4;border-radius:8px;font-size:0.9em;">
     <div style="margin-bottom:6px;"><span style="display:inline-block;padding:1px 10px;background:#2d6a2e;color:#fff;border-radius:10px;font-weight:700;">真太阳时</span>
       <strong style="margin-left:8px;">${esc(st.solarTime)}</strong>
@@ -113,7 +113,7 @@ function solarTimeCardHTML(st) {
       ${row('排盘采用', `<strong style="color:#8b0000;">${esc(effStr)}</strong>${st.rolledToNextDay ? '　<span style="color:#8b0000;font-weight:700;">真太阳时已过 23:00，按第二天子时进位</span>' : ''}`)}
     </table>
     ${notes ? `<div style="margin-top:4px;color:#8b4500;">${notes}</div>` : ''}
-    <div style="margin-top:6px;color:#777;font-size:0.85em;">依据：<strong>日柱、时柱用真太阳时；年柱、月柱用出生的绝对时刻（北京时间）与节气交接时刻比对</strong>。真太阳时 = UTC + 经度×4 分/度 + 均时差；均时差用 NOAA 算法（误差约数秒）；时区与夏令时取自 IANA 时区库；城市经度为公开地理坐标（约 0.01°），需要更精确可手动输入经度；真太阳时 ≥ 23:00 起算第二天子时。</div>
+    <div style="margin-top:6px;color:#777;font-size:0.85em;">依据：<strong>日柱、时柱用真太阳时；年柱、月柱用出生的绝对时刻（北京时间）与节气交接时刻比对</strong>。真太阳时 = UTC + 经度×4 分/度 + 均时差；均时差用 NOAA 算法（误差约数秒）；时区标准时偏移取自 IANA 时区库，<strong>不考虑夏令时</strong>（若出生时钟表是夏令时，请减 1 小时再填）；城市经度为公开地理坐标（约 0.01°），需要更精确可手动输入经度；真太阳时 ≥ 23:00 起算第二天子时。</div>
   </div>`;
 }
 

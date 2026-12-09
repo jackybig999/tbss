@@ -652,12 +652,12 @@ type ZhangChunlaiResult struct {
 }
 
 func ComputeZhangQishu(sizhu SiZhu, gender string, year, month, day, hour, minute int) ZhangChunlaiResult {
-	return ComputeZhangQishuAt(sizhu, gender, MomentFromClock(year, month, day, hour, minute))
+	return ComputeZhangQishuAt(sizhu, gender, mustChartAt(MomentFromClock(year, month, day, hour, minute)))
 }
 
-// ComputeZhangQishuAt 同 ComputeZhangQishu，但大运按出生的绝对时刻推排。
-func ComputeZhangQishuAt(sizhu SiZhu, gender string, bm BirthMoment) ZhangChunlaiResult {
-	year := bm.Year
+// ComputeZhangQishuAt 同 ComputeZhangQishu，但大运按出生的绝对时刻推排，岁数按虚岁（见 pillars.Chart.DaYun）。
+func ComputeZhangQishuAt(sizhu SiZhu, gender string, ch *pillars.Chart) ZhangChunlaiResult {
+	year := ch.Moment.Year
 	gzList := []string{
 		sizhu.Nian.Gan + sizhu.Nian.Zhi,
 		sizhu.Yue.Gan + sizhu.Yue.Zhi,
@@ -677,7 +677,7 @@ func ComputeZhangQishuAt(sizhu SiZhu, gender string, bm BirthMoment) ZhangChunla
 
 	var dyList []map[string]any
 	if year > 0 {
-		dyRows := pillars.ListDaYunAt(bm, gender)
+		dyRows := ch.DaYun(gender)
 		for _, dy := range dyRows {
 			g, z := SplitGz(dy.GanZhi)
 			no := ComposeNo(sizhu.Yue.Gan, sizhu.Ri.Gan, sizhu.Shi.Gan, sizhu.Nian.Gan, g, z)

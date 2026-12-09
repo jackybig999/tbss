@@ -477,7 +477,7 @@ func AssembleTiaowen(sizhu SiZhu, guaInfo *GuaInfo, extra AssemblyExtra) Tiaowen
 	kaoke8 := ComputeKaoke8(sizhu, gender, facts)
 
 	// 张椿来演算法式起数
-	zhang := ComputeZhangQishuAt(sizhu, gender, ch.Moment)
+	zhang := ComputeZhangQishuAt(sizhu, gender, ch)
 
 	// 派系标注
 	gName := ""

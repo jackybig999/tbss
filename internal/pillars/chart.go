@@ -134,8 +134,24 @@ func newChart(res SolarTimeResult, m BirthMoment, sz SiZhu, lunarDay, lunarJie *
 	}, nil
 }
 
-// DaYun 大运各步（顺逆、起运岁数、各步干支都按绝对时刻与节令推排）。
-func (c *Chart) DaYun(gender string) []DaYunRow { return ListDaYunAt(c.Moment, gender) }
+// DaYun 大运各步（顺逆、起运岁数、各步干支都按绝对时刻与节令推排；第 0 步“童限”无干支，lunar-go 返回空串，不在结果里）。
+//
+// 岁数一律**虚岁**（2026-12-09 使用者决定：胎气一入，人就算岁，出生所在的年即 1 岁），
+// 且与流年同一锚点：岁 a ↔ 年 LiChunYear + a − 1（立春年，与年柱干支一致）。
+// lunar-go 以出生的公历年为锚点，立春前出生（公历年 = 立春年 + 1）时它的岁数少 1，这里按立春年改齐：
+// 大运行的起止年份（起运发生的公历年）不变，岁数加上两个锚点之差。
+func (c *Chart) DaYun(gender string) []DaYunRow {
+	rows := ListDaYunAt(c.Moment, gender)
+	delta := c.Moment.JieqiYear - c.LiChunYear // lunar-go 的锚点是绝对时刻所在公历年（只会是 0 或 1）
+	if delta == 0 {
+		return rows
+	}
+	for i := range rows {
+		rows[i].StartAge += delta
+		rows[i].EndAge += delta
+	}
+	return rows
+}
 
 // LiChunYearOf 由“绝对时刻所在的公历年”与按立春换年的年柱，求立春干支年数：
 // 年柱干支等于该公历年的干支，则立春已过，年数就是该公历年；等于前一年的干支，则立春未到，年数是前一年。
@@ -217,4 +233,14 @@ func solarDateExists(year, month, day int) bool {
 		return day >= 1 && !(day > 4 && day < 15) && day <= 31
 	}
 	return day >= 1 && day <= SolarUtil.GetDaysOfMonth(year, month)
+}
+
+// IsJiaZi 判断 gz 是否是六十甲子里的一个干支（两个字，阴阳相配，如“甲子”“乙丑”）。
+func IsJiaZi(gz string) bool {
+	r := []rune(gz)
+	if len(r) != 2 {
+		return false
+	}
+	_, ok := jiaziIndex(Pillar{Gan: string(r[0]), Zhi: string(r[1])})
+	return ok
 }

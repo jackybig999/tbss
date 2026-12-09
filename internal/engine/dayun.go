@@ -151,7 +151,7 @@ type DayunResult struct {
 
 // ListDaYun 计算八字大运排盘（两套时间相同：钟表时间即北京时间，古籍命例与旧接口的口径）。
 func ListDaYun(year, month, day, hour, minute int, gender string) []DaYunRow {
-	return pillars.ListDaYunAt(MomentFromClock(year, month, day, hour, minute), gender)
+	return mustChartAt(MomentFromClock(year, month, day, hour, minute)).DaYun(gender)
 }
 
 // DayunTiaowen 计算张椿来大运流年取数全表
@@ -160,15 +160,15 @@ func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string
 }
 
 // DayunTiaowenAt 同 DayunTiaowen，但大运按出生的绝对时刻推排（见 ListDaYunAt）。
-// 流年的基年是 Chart.LiChunYear（立春干支年数）：岁数 a 对应的流年 = 立春年 + a，
-// 不用真太阳时的公历年——立春前出生的人（含 1 月、2 月初），其“出生年”是前一年。
+// 岁数一律虚岁，大运与流年同一锚点：出生所在的年（立春年 Chart.LiChunYear，与年柱干支一致）是 1 岁，
+// 岁 a 对应的流年 = 立春年 + a − 1，所以 1 岁流年就是年柱本年；不用真太阳时的公历年——
+// 立春前出生的人（含 1 月、2 月初），其“出生年”是前一年。
 func DayunTiaowenAt(sizhu SiZhu, ch *pillars.Chart, gender string, age int) DayunResult {
-	bm := ch.Moment
 	year := ch.LiChunYear
 	if gender != "女" {
 		gender = "男"
 	}
-	list := pillars.ListDaYunAt(bm, gender)
+	list := ch.DaYun(gender)
 	rows := make([]DaYunRow, len(list))
 	for i, dy := range list {
 		g, z := SplitGz(dy.GanZhi)
@@ -198,7 +198,7 @@ func DayunTiaowenAt(sizhu SiZhu, ch *pillars.Chart, gender string, age int) Dayu
 
 	var singleLiu *SingleLiuNian
 	if age > 0 {
-		solarNow := calendar.NewSolar(year+age, 6, 1, 0, 0, 0)
+		solarNow := calendar.NewSolar(year+age-1, 6, 1, 0, 0, 0)
 		gz := solarNow.GetLunar().GetYearInGanZhi()
 		g, z := SplitGz(gz)
 		no := ComposeNo(sizhu.Yue.Gan, sizhu.Ri.Gan, sizhu.Shi.Gan, sizhu.Nian.Gan, g, z)
@@ -213,13 +213,13 @@ func DayunTiaowenAt(sizhu SiZhu, ch *pillars.Chart, gender string, age int) Dayu
 	var years []FullYearItem
 	maxYears := 80
 	for a := 1; a <= maxYears; a++ {
-		sNow := calendar.NewSolar(year+a, 6, 1, 0, 0, 0)
+		sNow := calendar.NewSolar(year+a-1, 6, 1, 0, 0, 0)
 		yGz := sNow.GetLunar().GetYearInGanZhi()
 		gPart, zPart := SplitGz(yGz)
 		no := ComposeNo(sizhu.Yue.Gan, sizhu.Ri.Gan, sizhu.Shi.Gan, sizhu.Nian.Gan, gPart, zPart)
 		years = append(years, FullYearItem{
 			Age:       a,
-			Year:      year + a,
+			Year:      year + a - 1,
 			GanZhi:    yGz,
 			TiaowenNo: no,
 			AgeCheck:  AgeTagCheck(no, a),

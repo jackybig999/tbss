@@ -41,8 +41,8 @@ func TestChinaDSTNote(t *testing.T) {
 			t.Errorf("%v 在夏令时期间，应有提示", c)
 		}
 	}
-	if n := ChinaDSTNote(1988, 8, 7); !strings.Contains(n, "1988-08-07 16:50 请填 15:50") || !strings.Contains(n, "不要自己再减") {
-		t.Errorf("提示缺案例或缺“已自动还原”的说明: %s", n)
+	if n := ChinaDSTNote(1988, 8, 7); !strings.Contains(n, "1988-08-07 16:50 请填 15:50") || !strings.Contains(n, "不考虑夏令时") {
+		t.Errorf("提示缺案例或缺“不考虑夏令时”的说明: %s", n)
 	}
 	for _, c := range out {
 		if n := ChinaDSTNote(c[0], c[1], c[2]); n != "" {

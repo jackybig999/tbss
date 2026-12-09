@@ -22,7 +22,7 @@ const hint = async (date) => {
   return ev(`document.getElementById('birthPlaceCalHint').innerText.replace(/\\s+/g, ' ')`);
 };
 const inDst = await hint('1988-08-07'), outDst = await hint('1988-12-01');
-const ok1 = /1988-08-07 16:50 请填 15:50/.test(inDst) && /不要自己再减/.test(inDst);
+const ok1 = /1988-08-07 16:50 请填 15:50/.test(inDst) && /不考虑夏令时/.test(inDst);
 const ok2 = !/夏令时/.test(outDst);
 console.log('夏令时期间有提示与案例:', ok1, ' 期外无提示:', ok2, ' 页面错误:', JSON.stringify(errs.slice(0, 3)));
 chrome.kill(); process.exit(ok1 && ok2 && errs.length === 0 ? 0 : 1);

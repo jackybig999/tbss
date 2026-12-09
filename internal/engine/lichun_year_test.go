@@ -9,12 +9,12 @@ func TestLiChunYearDrivesYuanYunAndLiuNian(t *testing.T) {
 		y, m, d, h, mi int
 		nian           string
 		liChun         int
-		firstLiuNian   string // 1 岁流年干支
+		firstLiuNian   string // 1 岁（虚岁）流年干支 = 年柱
 	}{
-		{1984, 1, 15, 8, 0, "癸亥", 1983, "甲子"},
-		{1984, 2, 5, 8, 0, "甲子", 1984, "乙丑"},
-		{1999, 12, 31, 23, 30, "己卯", 1999, "庚辰"}, // 旧接口 23 时不进位；跨年夜仍是 1999 立春年
-		{2000, 1, 1, 0, 30, "己卯", 1999, "庚辰"},
+		{1984, 1, 15, 8, 0, "癸亥", 1983, "癸亥"},
+		{1984, 2, 5, 8, 0, "甲子", 1984, "甲子"},
+		{1999, 12, 31, 23, 30, "己卯", 1999, "己卯"}, // 旧接口 23 时不进位；跨年夜仍是 1999 立春年
+		{2000, 1, 1, 0, 30, "己卯", 1999, "己卯"},
 	}
 	for _, c := range cases {
 		bm := MomentFromClock(c.y, c.m, c.d, c.h, c.mi)
@@ -30,10 +30,10 @@ func TestLiChunYearDrivesYuanYunAndLiuNian(t *testing.T) {
 				got.Fumu.FullName != want.Fumu.FullName || got.Fuqi.FullName != want.Fuqi.FullName {
 				t.Errorf("%v %s: 六亲起卦没有用立春年 %d 定元运", c, gender, c.liChun)
 			}
-			// 流年基年：1 岁 = 立春年 + 1
+			// 流年基年：虚岁 1 岁 = 立春年（即年柱所在的年）
 			r := DayunTiaowenAt(ch.SiZhu, ch, gender, 1)
-			if r.Years[0].Year != c.liChun+1 || r.Years[0].GanZhi != c.firstLiuNian {
-				t.Errorf("%v %s: 1 岁流年 %d %s，期望 %d %s", c, gender, r.Years[0].Year, r.Years[0].GanZhi, c.liChun+1, c.firstLiuNian)
+			if r.Years[0].Year != c.liChun || r.Years[0].GanZhi != c.firstLiuNian {
+				t.Errorf("%v %s: 1 岁流年 %d %s，期望 %d %s", c, gender, r.Years[0].Year, r.Years[0].GanZhi, c.liChun, c.firstLiuNian)
 			}
 		}
 	}
@@ -57,5 +57,33 @@ func TestPillarQiGuaYuanYunSwitchesAtLiChun(t *testing.T) {
 	got := CalculateFromChart(pre, "男").PillarGua
 	if got.Xiongdi.FullName != a.Xiongdi.FullName {
 		t.Errorf("1984-01-15 兄弟宫 %s，应按中元得 %s（误用公历年会得 %s）", got.Xiongdi.FullName, a.Xiongdi.FullName, b.Xiongdi.FullName)
+	}
+}
+
+// 虚岁：大运与流年同一锚点。每一步大运里的每个岁数 a，其流年 LiChunYear+a−1 必须落在该步的起止年份内，
+// 且 1 岁流年的干支就是年柱；立春前后、跨年夜、男女顺逆都要成立。
+func TestDaYunAndLiuNianShareXuSuiAnchor(t *testing.T) {
+	dates := [][3]int{{1984, 1, 15}, {1984, 2, 5}, {1999, 12, 31}, {2000, 1, 1}, {2000, 2, 3}, {2000, 2, 5}, {1990, 5, 15}, {1925, 1, 10}, {2024, 2, 4}}
+	for _, d := range dates {
+		ch := mustChartAt(MomentFromClock(d[0], d[1], d[2], 11, 30))
+		for _, g := range []string{"男", "女"} {
+			rows := ch.DaYun(g)
+			if len(rows) == 0 {
+				t.Fatalf("%v %s 无大运", d, g)
+			}
+			res := DayunTiaowenAt(ch.SiZhu, ch, g, 0)
+			if res.Years[0].GanZhi != ch.SiZhu.Nian.Gan+ch.SiZhu.Nian.Zhi || res.Years[0].Year != ch.LiChunYear {
+				t.Errorf("%v %s: 1 岁流年应是年柱 %s/%d，得到 %s/%d", d, g, ch.SiZhu.Nian.Gan+ch.SiZhu.Nian.Zhi, ch.LiChunYear, res.Years[0].GanZhi, res.Years[0].Year)
+			}
+			for _, r := range rows {
+				for a := r.StartAge; a <= r.EndAge && a <= 80; a++ {
+					y := res.Years[a-1].Year
+					if y < r.StartYear || y > r.EndYear {
+						t.Errorf("%v %s: 大运 %s(%d–%d 岁, %d–%d 年) 里的 %d 岁流年是 %d 年，越界", d, g, r.GanZhi, r.StartAge, r.EndAge, r.StartYear, r.EndYear, a, y)
+						break
+					}
+				}
+			}
+		}
 	}
 }
