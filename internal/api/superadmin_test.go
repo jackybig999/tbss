@@ -18,6 +18,7 @@ import (
 type superFixture struct {
 	router http.Handler
 	tokens map[string]string
+	hash   string // 夹具里所有账号共用的真实 bcrypt 哈希，签发令牌时用来写入密码指纹
 }
 
 func newSuperFixture(t *testing.T) *superFixture {
@@ -38,15 +39,15 @@ func newSuperFixture(t *testing.T) *superFixture {
 			role TEXT NOT NULL DEFAULT 'level3' CHECK(role IN ('super','manager','level1','level2','level3')),
 			permissions TEXT DEFAULT '[]', created_by INTEGER, is_active INTEGER DEFAULT 1,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-		CREATE TABLE user (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL);
-		INSERT INTO user(id,username) VALUES (9,'someuser');
+		CREATE TABLE user (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password_hash TEXT);
+		INSERT INTO user(id,username,password_hash) VALUES (9,'someuser',?);
 		CREATE TABLE tiangan (id INTEGER PRIMARY KEY, name TEXT);
 		INSERT INTO tiangan(id,name) VALUES (1,'jia');
 		INSERT INTO admin(id,username,email,password_hash,role,is_active) VALUES
 			(1,'superadmin','a@x.co',?,'super',1),
 			(2,'manager01','b@x.co',?,'manager',1),
 			(3,'supertwo','c@x.co',?,'super',1),
-			(4,'oldsuper','d@x.co',?,'super',0);`, hash, hash, hash, hash); err != nil {
+			(4,'oldsuper','d@x.co',?,'super',0);`, hash, hash, hash, hash, hash); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "r.db"))
@@ -64,13 +65,14 @@ func newSuperFixture(t *testing.T) *superFixture {
 		t.Fatal(err)
 	}
 	tok := func(id int64, name, typ, role string) string {
-		s, err := storage.GenerateToken(id, name, typ, role, "")
+		s, err := storage.GenerateToken(id, name, typ, role, "", hash)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
 	return &superFixture{
+		hash:   hash,
 		router: SetupRouterWithOptions("", DefaultRouterOptions()),
 		tokens: map[string]string{
 			"super":       tok(1, "superadmin", "admin", "super"),

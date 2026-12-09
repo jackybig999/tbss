@@ -707,8 +707,8 @@ func TestHTTPEndpoints(t *testing.T) {
 	}
 
 	// 6. 双端登录隔离测试：普通用户访问管理端必须 403 Forbidden
-	userToken, _ := storage.GenerateToken(100, "testuser", "user", "user", "")
-	adminToken, _ := storage.GenerateToken(1, "superadmin", "admin", "super", "")
+	userToken, _ := storage.GenerateToken(100, "testuser", "user", "user", "", "")
+	adminToken, _ := storage.GenerateToken(1, "superadmin", "admin", "super", "", "")
 
 	wUserAccessAdmin := httptest.NewRecorder()
 	reqUserAccessAdmin, _ := http.NewRequest("GET", "/api/admin/stats", nil)
@@ -805,14 +805,14 @@ func TestGuestRecordsRequireAdminAuth(t *testing.T) {
 	if got := request("").Code; got != http.StatusUnauthorized {
 		t.Fatalf("匿名游客记录请求状态码 = %d，期望 %d", got, http.StatusUnauthorized)
 	}
-	userToken, err := storage.GenerateToken(100, "testuser", "user", "user", "")
+	userToken, err := storage.GenerateToken(100, "testuser", "user", "user", "", "")
 	if err != nil {
 		t.Fatalf("生成用户测试令牌失败: %v", err)
 	}
 	if got := request(userToken).Code; got != http.StatusForbidden {
 		t.Fatalf("普通用户游客记录请求状态码 = %d，期望 %d", got, http.StatusForbidden)
 	}
-	adminToken, err := storage.GenerateToken(1, "superadmin", "admin", "super", "")
+	adminToken, err := storage.GenerateToken(1, "superadmin", "admin", "super", "", "")
 	if err != nil {
 		t.Fatalf("生成管理员测试令牌失败: %v", err)
 	}

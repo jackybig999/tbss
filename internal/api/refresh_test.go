@@ -57,7 +57,7 @@ func TestRefreshToken(t *testing.T) {
 	}
 
 	// 令牌里的用户名与库里不符（id 被复用等）：拒绝
-	other, err := storage.GenerateToken(2, "someone-else", "admin", "manager", "")
+	other, err := storage.GenerateToken(2, "someone-else", "admin", "manager", "", f.hash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestRefreshToken(t *testing.T) {
 	}
 
 	// 非法类型
-	bad, _ := storage.GenerateToken(1, "superadmin", "weird", "super", "")
+	bad, _ := storage.GenerateToken(1, "superadmin", "weird", "super", "", f.hash)
 	f.tokens["weird"] = bad
 	if code, _ := f.do("POST", "/api/auth/refresh", "weird", ""); code != 401 {
 		t.Errorf("未知令牌类型应 401，实际 %d", code)
@@ -81,12 +81,12 @@ func TestRefreshToken(t *testing.T) {
 	if c, err := storage.VerifyToken(out["data"].(map[string]any)["token"].(string)); err != nil || c.Type != "user" || c.Role != "user" {
 		t.Errorf("用户新令牌不对: %+v %v", c, err)
 	}
-	impostor, _ := storage.GenerateToken(9, "not-someuser", "user", "user", "")
+	impostor, _ := storage.GenerateToken(9, "not-someuser", "user", "user", "", f.hash)
 	f.tokens["impostor"] = impostor
 	if code, _ := f.do("POST", "/api/auth/refresh", "impostor", ""); code != 401 {
 		t.Errorf("用户名不符的用户令牌应 401，实际 %d", code)
 	}
-	gone, _ := storage.GenerateToken(77, "ghost", "user", "user", "")
+	gone, _ := storage.GenerateToken(77, "ghost", "user", "user", "", f.hash)
 	f.tokens["ghost"] = gone
 	if code, _ := f.do("POST", "/api/auth/refresh", "ghost", ""); code != 401 {
 		t.Errorf("库里不存在的用户应 401，实际 %d", code)

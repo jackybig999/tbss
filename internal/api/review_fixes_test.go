@@ -112,3 +112,53 @@ func TestUserRoutesRejectAdminToken(t *testing.T) {
 		}
 	}
 }
+
+// 改过密码后，旧令牌不能再续期；没有密码指纹的令牌也不能续期；重新登录的新令牌可以。
+func TestRefreshRejectsTokenAfterPasswordChange(t *testing.T) {
+	f := newFullFixture(t)
+	code, out := f.call("POST", "/api/auth/user/register", "",
+		`{"username":"gina","password":"pw-gina-123","email":"g@x.co","birth_date":"1990-05-15","gender":"女"}`)
+	if code != 200 {
+		t.Fatalf("注册: %d %v", code, out)
+	}
+	oldTok := dataOf(out)["token"].(string)
+	if code, _ := f.call("POST", "/api/auth/refresh", oldTok, ""); code != 200 {
+		t.Fatalf("改密码前续期应 200: %d", code)
+	}
+	if code, out := f.call("POST", "/api/auth/change-password", oldTok, `{"old_password":"pw-gina-123","new_password":"pw-gina-456"}`); code != 200 {
+		t.Fatalf("改密: %d %v", code, out)
+	}
+	if code, out := f.call("POST", "/api/auth/refresh", oldTok, ""); code != 401 {
+		t.Errorf("改密码后旧令牌续期应 401，得到 %d %v", code, out)
+	}
+	code, out = f.call("POST", "/api/auth/user/login", "", `{"username":"gina","password":"pw-gina-456"}`)
+	if code != 200 {
+		t.Fatalf("新密码登录: %d", code)
+	}
+	if code, _ := f.call("POST", "/api/auth/refresh", dataOf(out)["token"].(string), ""); code != 200 {
+		t.Errorf("新密码登录得到的令牌应能续期，得到 %d", code)
+	}
+
+	// 没有密码指纹的令牌（旧版本签发，或测试里随手签的）不能续期
+	var id int64
+	if err := storage.UserDB.QueryRow(`SELECT id FROM user WHERE username='gina'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	bare, _ := storage.GenerateToken(id, "gina", "user", "user", "", "")
+	if code, _ := f.call("POST", "/api/auth/refresh", bare, ""); code != 401 {
+		t.Errorf("无密码指纹的令牌续期应 401，得到 %d", code)
+	}
+
+	// 管理员同理：改管理员密码后旧令牌不能续期
+	_, out = f.call("POST", "/api/auth/admin/login", "", `{"username":"superadmin","password":"Admin-Init-1"}`)
+	admTok := dataOf(out)["token"].(string)
+	if code, _ := f.call("POST", "/api/auth/refresh", admTok, ""); code != 200 {
+		t.Fatalf("管理员续期应 200: %d", code)
+	}
+	if code, out := f.call("POST", "/api/auth/change-password", admTok, `{"old_password":"Admin-Init-1","new_password":"Admin-New-2"}`); code != 200 {
+		t.Fatalf("管理员改密: %d %v", code, out)
+	}
+	if code, _ := f.call("POST", "/api/auth/refresh", admTok, ""); code != 401 {
+		t.Errorf("管理员改密后旧令牌续期应 401，得到 %d", code)
+	}
+}

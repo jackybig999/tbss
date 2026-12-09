@@ -70,7 +70,7 @@ func HandleUserRegister(c *gin.Context) {
 		respondInternalError(c, "AUTH", err, "注册失败")
 		return
 	}
-	token, err := storage.GenerateToken(id, req.Username, "user", "user", "")
+	token, err := storage.GenerateToken(id, req.Username, "user", "user", "", hash)
 	if err != nil {
 		respondInternalError(c, "AUTH", err, "签发登录凭证失败")
 		return
@@ -107,7 +107,7 @@ func HandleUserLogin(c *gin.Context) {
 	// 用户登录：严格仅查 user 表，杜绝与管理员表混查混用
 	u, err := storage.FindUserByUsername(c.Request.Context(), trimmedUser)
 	if err == nil && storage.CheckPasswordHash(trimmedPass, u.PasswordHash) {
-		token, err := storage.GenerateToken(u.ID, u.Username, "user", "user", "")
+		token, err := storage.GenerateToken(u.ID, u.Username, "user", "user", "", u.PasswordHash)
 		if err != nil {
 			respondInternalError(c, "AUTH", err, "签发登录凭证失败")
 			return
@@ -149,7 +149,7 @@ func HandleAdminLogin(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "管理员用户名或密码错误"})
 		return
 	}
-	token, err := storage.GenerateToken(adm.ID, adm.Username, "admin", adm.Role, adm.Permissions)
+	token, err := storage.GenerateToken(adm.ID, adm.Username, "admin", adm.Role, adm.Permissions, adm.PasswordHash)
 	if err != nil {
 		respondInternalError(c, "AUTH", err, "签发登录凭证失败")
 		return
@@ -319,7 +319,8 @@ func HandleChangePassword(c *gin.Context) {
 
 // HandleRefreshToken 滑动会话续期：凭仍有效的令牌换一个新令牌（有效期顺延一个空闲时限）。
 // 过了空闲时限没有续期，令牌自然过期，这里不会再认。续期时回库确认账号仍存在且未停用，
-// 并用库里的最新角色/权限签发，被停用或降权的账号拿不到新令牌。总寿命从登录起不超过 24 小时。
+// 并用库里的最新角色/权限签发，被停用或降权的账号拿不到新令牌；改过密码的账号（令牌里的密码指纹对不上）也拿不到。
+// 总寿命从登录起不超过 24 小时。
 func HandleRefreshToken(c *gin.Context) {
 	parts := strings.SplitN(c.GetHeader("Authorization"), " ", 2)
 	if len(parts) != 2 || parts[0] != "Bearer" {
@@ -349,6 +350,25 @@ func HandleRefreshToken(c *gin.Context) {
 		}
 	default:
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "令牌类型无效"})
+		return
+	}
+
+	// 密码改过（或令牌里没有密码指纹）就不能再续期：被盗的令牌最多再撑一个空闲时限。
+	kind := storage.KindUser
+	if claims.Type == "admin" {
+		kind = storage.KindAdmin
+	}
+	pwHash, err := storage.PasswordHashOf(c.Request.Context(), kind, claims.UserId)
+	if errors.Is(err, storage.ErrNotFound) {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "账号不可用，请重新登录"})
+		return
+	}
+	if err != nil {
+		respondInternalError(c, "AUTH", err, "续期失败")
+		return
+	}
+	if claims.PwFp == "" || claims.PwFp != storage.PasswordFingerprint(pwHash) {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "密码已变更，请重新登录"})
 		return
 	}
 

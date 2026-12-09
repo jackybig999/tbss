@@ -32,7 +32,7 @@ func TestTokenTTLIsIdleLimit(t *testing.T) {
 		typ string
 		ttl time.Duration
 	}{{"admin", 5*time.Minute + RefreshGrace}, {"user", 15*time.Minute + RefreshGrace}} {
-		tok, err := GenerateToken(1, "u", c.typ, "x", "")
+		tok, err := GenerateToken(1, "u", c.typ, "x", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func TestRefreshExtendsButCapsAtMaxLifetime(t *testing.T) {
 	setSecret(t)
 	login := time.Now().Add(-23*time.Hour - 58*time.Minute)
 	withClock(t, login)
-	tok, err := GenerateToken(1, "u", "admin", "super", "")
+	tok, err := GenerateToken(1, "u", "admin", "super", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestRefreshLegacyTokenUsesIssuedAt(t *testing.T) {
 func TestIdleExpiredTokenRejected(t *testing.T) {
 	setSecret(t)
 	withClock(t, time.Now().Add(-7*time.Minute)) // 7 分钟前签发的后台令牌，有效期 5 分钟 + 1 分钟余量
-	tok, err := GenerateToken(1, "u", "admin", "super", "")
+	tok, err := GenerateToken(1, "u", "admin", "super", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +113,43 @@ func TestIdleExpiredTokenRejected(t *testing.T) {
 		t.Error("空闲超过 6 分钟的后台令牌应已失效")
 	}
 	withClock(t, time.Now().Add(-4*time.Minute))
-	tok, _ = GenerateToken(1, "u", "admin", "super", "")
+	tok, _ = GenerateToken(1, "u", "admin", "super", "", "")
 	if _, err := VerifyToken(tok); err != nil {
 		t.Errorf("4 分钟前签发的后台令牌应仍有效: %v", err)
+	}
+}
+
+func TestPasswordFingerprintBindsTokenToPassword(t *testing.T) {
+	if err := SetJWTSecret(strings.Repeat("s", 32)); err != nil {
+		t.Fatal(err)
+	}
+	h1, h2 := "$2a$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "$2a$10$bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	fp1, fp2 := PasswordFingerprint(h1), PasswordFingerprint(h2)
+	if fp1 == "" || fp1 == fp2 || len(fp1) != 16 {
+		t.Fatalf("指纹应非空、随哈希变化、16 位十六进制: %q %q", fp1, fp2)
+	}
+	if strings.Contains(h1, fp1) || PasswordFingerprint("") != "" {
+		t.Errorf("指纹不得包含哈希片段；空哈希应得空指纹")
+	}
+	tok, err := GenerateToken(1, "u", "user", "user", "", h1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := VerifyToken(tok)
+	if err != nil || claims.PwFp != fp1 {
+		t.Fatalf("令牌应带密码指纹: %+v %v", claims, err)
+	}
+	// 续期把指纹原样带到新令牌（调用方负责先与库里比对）
+	renewed, err := RefreshToken(claims, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2, _ := VerifyToken(renewed); c2 == nil || c2.PwFp != fp1 {
+		t.Errorf("续期后的令牌应保留密码指纹: %+v", c2)
+	}
+	// 不给哈希签出的令牌没有指纹
+	bare, _ := GenerateToken(1, "u", "user", "user", "", "")
+	if c3, _ := VerifyToken(bare); c3 == nil || c3.PwFp != "" {
+		t.Errorf("未提供密码哈希的令牌不应带指纹: %+v", c3)
 	}
 }

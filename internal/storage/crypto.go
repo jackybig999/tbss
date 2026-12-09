@@ -3,6 +3,8 @@ package storage
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -31,6 +33,9 @@ type CustomClaims struct {
 	Permissions string `json:"permissions,omitempty"`
 	// AuthTime 是本次会话最初登录的 Unix 秒；续期不改它，用来封顶总寿命。旧令牌没有该字段时按 IssuedAt 算。
 	AuthTime int64 `json:"authTime,omitempty"`
+	// PwFp 是签发时账号密码哈希的指纹（见 PasswordFingerprint）。续期时回库比对：改过密码后指纹变化，
+	// 旧令牌不能再续期，最多再撑一个空闲时限就失效。没有该字段的令牌不能续期。
+	PwFp string `json:"pwfp,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -57,7 +62,17 @@ func idleTTL(userType string) time.Duration {
 	return UserIdleTTL
 }
 
-func signClaims(userId int64, username, userType, role, permissions string, authTime, now time.Time) (string, error) {
+// PasswordFingerprint 密码哈希的短指纹（SHA-256 前 8 字节的十六进制）。只用来判断“密码是否变过”，
+// 不能还原出哈希。空哈希返回空串。
+func PasswordFingerprint(passwordHash string) string {
+	if passwordHash == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(passwordHash))
+	return hex.EncodeToString(sum[:8])
+}
+
+func signClaims(userId int64, username, userType, role, permissions, pwFp string, authTime, now time.Time) (string, error) {
 	if len(jwtSecretKey) < 32 {
 		return "", errors.New("JWT secret is not configured")
 	}
@@ -72,6 +87,7 @@ func signClaims(userId int64, username, userType, role, permissions string, auth
 		Role:        role,
 		Permissions: permissions,
 		AuthTime:    authTime.Unix(),
+		PwFp:        pwFp,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(exp),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -82,7 +98,8 @@ func signClaims(userId int64, username, userType, role, permissions string, auth
 }
 
 // RefreshToken 为仍有效的会话签发新令牌：有效期顺延一个空闲时限，但不超过登录起 24 小时。
-// role / permissions 由调用方从数据库重新读取（账号被停用或改权限后立即生效）。
+// role / permissions 由调用方从数据库重新读取（账号被停用或改权限后立即生效）；
+// 调用方还必须先确认 old.PwFp 与库里当前密码哈希的指纹一致，本函数把它原样带到新令牌上。
 func RefreshToken(old *CustomClaims, role, permissions string) (string, error) {
 	now := nowFunc()
 	authTime := time.Unix(old.AuthTime, 0)
@@ -92,13 +109,14 @@ func RefreshToken(old *CustomClaims, role, permissions string) (string, error) {
 	if !now.Before(authTime.Add(MaxSessionLifetime)) {
 		return "", ErrSessionTooOld
 	}
-	return signClaims(old.UserId, old.Username, old.Type, role, permissions, authTime, now)
+	return signClaims(old.UserId, old.Username, old.Type, role, permissions, old.PwFp, authTime, now)
 }
 
 // GenerateToken 生成签名 Token（新会话：空闲时限后台 5 分钟、用户 15 分钟，外加 1 分钟续期余量；需 /auth/refresh 续期）。
-func GenerateToken(userId int64, username, userType, role, permissions string) (string, error) {
+// passwordHash 是该账号当前的密码哈希，只取其指纹写进令牌；传空串得到的令牌不能续期。
+func GenerateToken(userId int64, username, userType, role, permissions, passwordHash string) (string, error) {
 	now := nowFunc()
-	return signClaims(userId, username, userType, role, permissions, now, now)
+	return signClaims(userId, username, userType, role, permissions, PasswordFingerprint(passwordHash), now, now)
 }
 
 // VerifyToken 验证 Token 并提取声明体
