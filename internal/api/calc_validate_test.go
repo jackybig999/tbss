@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"tbgo/internal/pillars"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -41,7 +42,7 @@ func TestValidateBirthInput(t *testing.T) {
 		{"分-1", 1990, 1, 1, 0, -1, true},
 	}
 	for _, c := range cases {
-		err := validateBirthInput(c.y, c.mo, c.d, c.h, c.mi)
+		err := pillars.ValidateClock(c.y, c.mo, c.d, c.h, c.mi)
 		if (err != nil) != c.wantErr {
 			t.Errorf("%s: err=%v, wantErr=%v", c.name, err, c.wantErr)
 		}

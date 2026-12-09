@@ -27,7 +27,7 @@ func HandleCalendarInfo(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "year、month、day 必须是整数"})
 		return
 	}
-	if err := validateBirthInput(y, m, d, 12, 0); err != nil {
+	if err := pillars.ValidateClock(y, m, d, 12, 0); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}

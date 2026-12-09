@@ -56,7 +56,7 @@ func (l LeapInfo) describe() string {
 	return fmt.Sprintf("%s年有%s（公历 %s 至 %s）", l.GanZhi, l.Text, l.Start, l.End)
 }
 
-// GetCalendarHint 年份须已通过 1000–3000 校验（lunar-go 年份过大会持锁 panic，见 api.validateBirthInput）。
+// GetCalendarHint 年份须已通过 1000–3000 校验（lunar-go 年份过大会持锁 panic，见 pillars.ValidateClock）。
 func GetCalendarHint(year, month, day int) CalendarHint {
 	var h CalendarHint
 	h.SolarYear = year
