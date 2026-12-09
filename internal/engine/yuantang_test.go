@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"tbgo/internal/pillars"
+	"testing"
+)
 
 var shichenOrder = []string{"子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"}
 
@@ -235,8 +238,8 @@ func TestIsWinterHalfByDate(t *testing.T) {
 		{2024, 9, 1, false},
 	}
 	for _, c := range cases {
-		_, lunar := GetSiZhu(c.y, c.m, c.d, 12, 0)
-		if got := IsWinterHalf(lunar); got != c.want {
+		_, lunar := pillars.GetSiZhu(c.y, c.m, c.d, 12, 0)
+		if got := pillars.IsWinterHalf(lunar); got != c.want {
 			t.Errorf("%d-%02d-%02d IsWinterHalf=%v，应为 %v", c.y, c.m, c.d, got, c.want)
 		}
 	}

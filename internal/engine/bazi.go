@@ -3,8 +3,6 @@ package engine
 import (
 	"strings"
 
-	"github.com/6tail/lunar-go/calendar"
-
 	"tbgo/internal/pillars"
 )
 
@@ -71,18 +69,6 @@ type BirthMoment = pillars.BirthMoment
 // MomentFromClock 见 pillars.MomentFromClock。
 func MomentFromClock(year, month, day, hour, minute int) BirthMoment {
 	return pillars.MomentFromClock(year, month, day, hour, minute)
-}
-
-// GetSiZhuAt 见 pillars.GetSiZhuAt。
-func GetSiZhuAt(m BirthMoment) (SiZhu, *calendar.Lunar, *calendar.Lunar) {
-	return pillars.GetSiZhuAt(m)
-}
-
-// GetSiZhu 见 pillars.GetSiZhu。
-//
-// Deprecated: 非 Exact 口径；新代码一律用 GetSiZhuAt。
-func GetSiZhu(year, month, day, hour, minute int) (SiZhu, *calendar.Lunar) {
-	return pillars.GetSiZhu(year, month, day, hour, minute)
 }
 
 // GetBaZiNums 提取四柱八字洛书干支配数

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 )
 
 func newTestContext(w *httptest.ResponseRecorder, body string) (*gin.Context, *gin.Engine) {
@@ -159,7 +160,7 @@ func TestNoPlaceKeepsLegacyPillars(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := engine.CalculateFromChart(req.Chart, "男").Sizhu
-		old, _ := engine.GetSiZhu(c[0], c[1], c[2], c[3], c[4])
+		old, _ := pillars.GetSiZhu(c[0], c[1], c[2], c[3], c[4])
 		if got != old {
 			t.Errorf("%v 无出生地四柱 %+v 与旧口径 %+v 不一致", c, got, old)
 		}

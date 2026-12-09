@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 )
 
 // 倪匡命书（董慕节批，倪匡亲述并逐条评注，论坛转录）：父属鸡母属鼠，兄属犬、兄属羊、姐属马、妹属狗、弟属马、弟属鼠，
@@ -13,7 +14,7 @@ import (
 // 它不证明“由八字推出这些号”——那一步仍需考刻，见 internal/engine/liuqin_cases_test.go 的偏移统计。
 func TestNiKuangCaseFactsMapToTables(t *testing.T) {
 	initTestEnv(t)
-	sz, _ := engine.GetSiZhu(1935, 5, 30, 12, 37)
+	sz, _ := pillars.GetSiZhu(1935, 5, 30, 12, 37)
 	got := sz.Nian.Gan + sz.Nian.Zhi + sz.Yue.Gan + sz.Yue.Zhi + sz.Ri.Gan + sz.Ri.Zhi + sz.Shi.Gan + sz.Shi.Zhi
 	if got != "乙亥辛巳丙午甲午" {
 		t.Errorf("倪匡四柱应为 乙亥辛巳丙午甲午（mingli.md 更正后），实际 %s", got)

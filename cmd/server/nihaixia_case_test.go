@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"tbgo/internal/api"
 	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 )
 
 // 倪海厦《天纪20》（https://www.nihaixiahope.com/kanyu/1487.html，课堂文字稿）的算例：
@@ -25,7 +26,7 @@ func TestNiHaiXiaTianJi20Example(t *testing.T) {
 	initTestEnv(t)
 	gin.SetMode(gin.TestMode)
 
-	sz, _ := engine.GetSiZhu(1984, 3, 27, 8, 0)
+	sz, _ := pillars.GetSiZhu(1984, 3, 27, 8, 0)
 	got := sz.Nian.Gan + sz.Nian.Zhi + sz.Yue.Gan + sz.Yue.Zhi + sz.Ri.Gan + sz.Ri.Zhi + sz.Shi.Gan + sz.Shi.Zhi
 	if got != "甲子丁卯庚申庚辰" {
 		t.Fatalf("1984-03-27 08:00 应为 甲子丁卯庚申庚辰，实际 %s", got)

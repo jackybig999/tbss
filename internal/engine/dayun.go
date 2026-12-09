@@ -151,11 +151,8 @@ type DayunResult struct {
 
 // ListDaYun 计算八字大运排盘（两套时间相同：钟表时间即北京时间，古籍命例与旧接口的口径）。
 func ListDaYun(year, month, day, hour, minute int, gender string) []DaYunRow {
-	return ListDaYunAt(MomentFromClock(year, month, day, hour, minute), gender)
+	return pillars.ListDaYunAt(MomentFromClock(year, month, day, hour, minute), gender)
 }
-
-// ListDaYunAt 见 pillars.ListDaYunAt。
-func ListDaYunAt(bm BirthMoment, gender string) []DaYunRow { return pillars.ListDaYunAt(bm, gender) }
 
 // DayunTiaowen 计算张椿来大运流年取数全表
 func DayunTiaowen(sizhu SiZhu, year, month, day, hour, minute int, gender string, age int) DayunResult {
@@ -171,7 +168,7 @@ func DayunTiaowenAt(sizhu SiZhu, ch *pillars.Chart, gender string, age int) Dayu
 	if gender != "女" {
 		gender = "男"
 	}
-	list := ListDaYunAt(bm, gender)
+	list := pillars.ListDaYunAt(bm, gender)
 	rows := make([]DaYunRow, len(list))
 	for i, dy := range list {
 		g, z := SplitGz(dy.GanZhi)

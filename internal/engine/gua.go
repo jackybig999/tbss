@@ -3,9 +3,6 @@ package engine
 import (
 	"fmt"
 	"strings"
-
-	"github.com/6tail/lunar-go/calendar"
-	"tbgo/internal/pillars"
 )
 
 var (
@@ -453,9 +450,6 @@ func pureTopDown(isQian, female, winterHalf bool) bool {
 	}
 	return !female && !winterHalf
 }
-
-// IsWinterHalf 见 pillars.IsWinterHalf。
-func IsWinterHalf(lunar *calendar.Lunar) bool { return pillars.IsWinterHalf(lunar) }
 
 // GetYuanTang 卦起元堂动爻定位
 func GetYuanTang(gua GuaInfo, hour int, gender string, month int) YuanTangInfo {

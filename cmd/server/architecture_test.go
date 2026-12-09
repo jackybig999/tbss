@@ -55,11 +55,14 @@ func TestPackageDependencyDirection(t *testing.T) {
 	}
 }
 
-// 出生时间的校验与真太阳时换算只能在 api/birth.go 的 BirthInput.Resolve 一处完成：
-// 其他接口文件不得直接调用换算函数，也不得用钟表时间直接调用 CalculateFull（须用 Resolve 得到的 Moment 走 CalculateFullAt）。
+// 出生时间的校验、真太阳时换算与四柱计算由 pillars 包（四柱模块）完成，api 只经 birth.go 的 BirthInput.Resolve 一处进入：
+// 其他接口文件不得直接调用换算/起四柱函数，也不得用钟表时间直接排盘（须用 Resolve 得到的 Chart 走 engine.CalculateFromChart）。
 func TestBirthTimeHasSingleEntry(t *testing.T) {
 	files, _ := filepath.Glob("../../internal/api/*.go")
-	forbidden := []string{"engine.ComputeSolarTime(", "engine.NoCorrection(", "engine.CalculateFull(", "engine.GetSiZhu(", "engine.ListDaYun(", "pillars.ComputeSolarTime(", "pillars.NoCorrection("}
+	forbidden := []string{
+		"engine.CalculateFull(", "engine.CalculateFullAt(", "engine.ListDaYun(",
+		"pillars.Compute(", "pillars.ChartAt(", "pillars.ComputeSolarTime(", "pillars.NoCorrection(", "pillars.GetSiZhu(", "pillars.GetSiZhuAt(", "pillars.ListDaYunAt(",
+	}
 	for _, f := range files {
 		base := filepath.Base(f)
 		if strings.HasSuffix(base, "_test.go") || base == "birth.go" {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"tbgo/internal/pillars"
 	"tbgo/internal/storage"
 )
 
@@ -657,18 +658,18 @@ func ComputeZhangQishu(sizhu SiZhu, gender string, year, month, day, hour, minut
 // ComputeZhangQishuAt 同 ComputeZhangQishu，但大运按出生的绝对时刻推排。
 func ComputeZhangQishuAt(sizhu SiZhu, gender string, bm BirthMoment) ZhangChunlaiResult {
 	year := bm.Year
-	pillars := []string{
+	gzList := []string{
 		sizhu.Nian.Gan + sizhu.Nian.Zhi,
 		sizhu.Yue.Gan + sizhu.Yue.Zhi,
 		sizhu.Ri.Gan + sizhu.Ri.Zhi,
 		sizhu.Shi.Gan + sizhu.Shi.Zhi,
 	}
-	tx := TaixuanZCL(pillars, gender)
-	hl := HeluoZCL(pillars, gender)
-	rz := RizhuZCL(pillars)
+	tx := TaixuanZCL(gzList, gender)
+	hl := HeluoZCL(gzList, gender)
+	rz := RizhuZCL(gzList)
 
-	nG, nZ := SplitGz(pillars[0])
-	yG, yZ := SplitGz(pillars[1])
+	nG, nZ := SplitGz(gzList[0])
+	yG, yZ := SplitGz(gzList[1])
 	yuan := TaiXuan(nG) + TaiXuan(nZ)
 	hui := TaiXuan(yG) + TaiXuan(yZ)
 	yuanHui := yuan*100 + hui
@@ -676,7 +677,7 @@ func ComputeZhangQishuAt(sizhu SiZhu, gender string, bm BirthMoment) ZhangChunla
 
 	var dyList []map[string]any
 	if year > 0 {
-		dyRows := ListDaYunAt(bm, gender)
+		dyRows := pillars.ListDaYunAt(bm, gender)
 		for _, dy := range dyRows {
 			g, z := SplitGz(dy.GanZhi)
 			no := ComposeNo(sizhu.Yue.Gan, sizhu.Ri.Gan, sizhu.Shi.Gan, sizhu.Nian.Gan, g, z)
@@ -713,7 +714,7 @@ func ComputeZhangQishuAt(sizhu SiZhu, gender string, bm BirthMoment) ZhangChunla
 	return ZhangChunlaiResult{
 		System:  "张椿来演算法式（独立·太玄/河洛/日柱/大运）",
 		Note:    "与大公开洛书起卦、坤集、十四表分栏。书例：太玄3788、河洛1497前缀、日柱3926、大运8648。",
-		Pillars: pillars,
+		Pillars: gzList,
 		Taixuan: tx,
 		Heluo:   hl,
 		Rizhu:   rz,
