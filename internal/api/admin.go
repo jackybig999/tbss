@@ -366,9 +366,8 @@ func HandleAdminZwArticles(c *gin.Context) {
 	limit, offset := adminPageParams(c)
 	list, total, err := storage.ListZwArticles(c.Request.Context(), c.Query("category"), limit, offset)
 	if err != nil {
-		// 既有契约：紫微断文查询失败时回空列表（200）；原因写日志。
 		log.Printf("[ADMIN] 查询紫微断文失败: %v", err)
-		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "total": 0, "data": []any{}})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "total": total, "data": list})
@@ -377,9 +376,8 @@ func HandleAdminZwArticles(c *gin.Context) {
 func HandleAdminMlRules(c *gin.Context) {
 	list, err := storage.ListMlRules(c.Request.Context())
 	if err != nil {
-		// 既有契约：六爻规则查询失败时回空列表（200）；原因写日志。
 		log.Printf("[ADMIN] 查询六爻规则失败: %v", err)
-		c.JSON(http.StatusOK, gin.H{"success": true, "count": 0, "data": []any{}})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
@@ -398,18 +396,8 @@ func HandleAdminCalibrations(c *gin.Context) {
 
 	items, total, err := storage.ListCalibrations(c.Request.Context(), limit, offset)
 	if err != nil {
-		// 既有契约：考刻记录查询失败时回空列表（200）；原因写日志。
 		log.Printf("[ADMIN] 查询考刻记录失败: %v", err)
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"data":    []any{},
-			"pagination": gin.H{
-				"page":       page,
-				"limit":      limit,
-				"total":      0,
-				"totalPages": 0,
-			},
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
 		return
 	}
 	totalPages := (total + limit - 1) / limit
