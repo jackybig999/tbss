@@ -118,3 +118,16 @@ func TestCalcAsyncPersistenceCharacterization(t *testing.T) {
 		t.Errorf("precise_time 应为 JSON 对象: %q", pt)
 	}
 }
+
+// callRaw 与 call 相同，但返回原始响应体（快照与逐字节对比用）。
+func (f *fullFixture) callRaw(method, path, token, body string) (int, []byte) {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	f.router.ServeHTTP(w, req)
+	b, _ := io.ReadAll(w.Body)
+	return w.Code, b
+}
