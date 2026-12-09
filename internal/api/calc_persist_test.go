@@ -105,6 +105,17 @@ func TestCalcAsyncPersistenceCharacterization(t *testing.T) {
 	}
 	waitCount(t, 2, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'guest'`)
 	waitCount(t, 1, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'carol'`)
+
+	// 管理员令牌不是用户：与排盘记录口径一致，只认 type=user，其余按 guest 记。
+	code, out = f.call("POST", "/api/auth/admin/login", "", `{"username":"superadmin","password":"Admin-Init-1"}`)
+	if code != 200 {
+		t.Fatalf("管理员登录: %d", code)
+	}
+	if code, _ := f.call("POST", "/api/calculation/calibrate", dataOf(out)["token"].(string), cal); code != 200 {
+		t.Fatalf("管理员考刻: %d", code)
+	}
+	waitCount(t, 3, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'guest'`)
+	waitCount(t, 0, `SELECT COUNT(*) FROM calibration_records WHERE user_id = 'superadmin'`)
 	var pt, created string
 	var adj, conf float64
 	if err := storage.UserDB.QueryRow(`SELECT precise_time, adjust_value, confidence, created_at FROM calibration_records LIMIT 1`).

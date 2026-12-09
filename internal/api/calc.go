@@ -462,7 +462,7 @@ func HandleCalibrate(c *gin.Context) {
 
 	// 保存到 calibration_records
 	userId := "guest"
-	if claims := optionalClaims(c); claims != nil {
+	if claims := optionalClaims(c); claims != nil && claims.Type == "user" {
 		userId = claims.Username
 	}
 	ptJson, _ := json.Marshal(map[string]any{
