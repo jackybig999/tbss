@@ -1,6 +1,7 @@
 package pillars
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -27,5 +28,25 @@ func TestPlacesTableSane(t *testing.T) {
 	}
 	if !IsAllowedTimezone("Asia/Shanghai") || IsAllowedTimezone("../../etc/passwd") || IsAllowedTimezone("UTC") {
 		t.Error("时区白名单判断不对")
+	}
+}
+
+func TestChinaDSTNote(t *testing.T) {
+	// 中国夏令时：1986-05-04 起至 09-14，1987–1991 为 4 月中旬至 9 月中旬
+	in := [][3]int{{1986, 5, 4}, {1986, 9, 13}, {1988, 8, 7}, {1991, 4, 14}, {1991, 9, 14}}
+	out := [][3]int{{1985, 7, 1}, {1986, 5, 3}, {1986, 9, 15}, {1988, 12, 1}, {1991, 4, 13}, {1991, 9, 16}, {1992, 7, 1}, {2000, 7, 1}}
+	for _, c := range in {
+		n := ChinaDSTNote(c[0], c[1], c[2])
+		if n == "" {
+			t.Errorf("%v 在夏令时期间，应有提示", c)
+		}
+	}
+	if n := ChinaDSTNote(1988, 8, 7); !strings.Contains(n, "1988-08-07 16:50 请填 15:50") || !strings.Contains(n, "不要自己再减") {
+		t.Errorf("提示缺案例或缺“已自动还原”的说明: %s", n)
+	}
+	for _, c := range out {
+		if n := ChinaDSTNote(c[0], c[1], c[2]); n != "" {
+			t.Errorf("%v 不在夏令时期间，不应有提示: %s", c, n)
+		}
 	}
 }

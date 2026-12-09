@@ -1,5 +1,10 @@
 package pillars
 
+import (
+	"fmt"
+	"time"
+)
+
 // Place 出生地：经度（东经为正）与 IANA 时区。经度取城市中心的公开地理坐标，精度约 0.01°
 // （折合时间约 2.4 秒）；城市内部差异不会超过几分钟，需要更精确时可在界面手动输入经度。
 type Place struct {
@@ -124,4 +129,22 @@ func IsAllowedTimezone(tz string) bool {
 		}
 	}
 	return false
+}
+
+// ChinaDSTNote 中国大陆 1986–1991 年实行过夏令时（钟表比标准时早 1 小时）。
+// 日期落在该期间时返回给用户的提示与案例；否则返回空串。只是提示，不参与任何换算。
+// 判定取自 IANA 时区库（Asia/Shanghai），不另存日期表。
+func ChinaDSTNote(year, month, day int) string {
+	if year < 1986 || year > 1991 || month < 1 || month > 12 || day < 1 || day > 31 {
+		return ""
+	}
+	loc, err := time.LoadLocation(tzCN)
+	if err != nil {
+		return ""
+	}
+	if t := time.Date(year, time.Month(month), day, 12, 0, 0, 0, loc); !t.IsDST() {
+		return ""
+	}
+	return fmt.Sprintf("%d-%02d-%02d 在中国大陆夏令时期间（钟表比标准时早 1 小时）。选了出生地时，系统已按时区库自动还原夏令时，请照出生证明上的钟表时间填写，不要自己再减；"+
+		"若选“不修正”，须自己调整：出生时当地若实行夏令时，请把钟表时间减 1 小时再填，例：%d-%02d-%02d 16:50 请填 15:50。", year, month, day, year, month, day)
 }

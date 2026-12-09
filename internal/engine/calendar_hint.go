@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/6tail/lunar-go/calendar"
+
+	"tbgo/internal/pillars"
 )
 
 // LeapInfo 某农历年的闰月信息。Month 为 0 表示该年无闰月。
@@ -29,6 +31,8 @@ type CalendarHint struct {
 		YearLeap    LeapInfo `json:"yearLeap"` // 所选日期所属农历年的闰月
 	} `json:"date"`
 	Text string `json:"text"` // 直接给界面显示的一句话
+	// DSTNote 所选日期在中国大陆 1986–1991 夏令时期间时的提示与案例（只是提示，不影响换算），否则不出现。
+	DSTNote string `json:"dstNote,omitempty"`
 }
 
 func leapInfoOfLunarYear(ly int) LeapInfo {
@@ -70,6 +74,7 @@ func GetCalendarHint(year, month, day int) CalendarHint {
 	h.Date.IsLeapMonth = lunar.GetMonth() < 0
 	h.Date.YearLeap = leapInfoOfLunarYear(lunar.GetYear())
 
+	h.DSTNote = pillars.ChinaDSTNote(year, month, day)
 	h.Text = fmt.Sprintf("公历 %d 年：%s。所选日期为农历%s年%s%s", year, h.YearLeap.describe(), h.Date.GanZhi, h.Date.MonthText, h.Date.DayText)
 	if h.Date.IsLeapMonth {
 		h.Text += "（正是闰月）"

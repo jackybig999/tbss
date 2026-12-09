@@ -71,7 +71,9 @@ async function updateCalHint() {
     const h = j.data;
     const leaps = [h.yearLeap, h.date.yearLeap].filter((l, i, a) => l.month > 0 && a.findIndex(x => x.lunarYear === l.lunarYear) === i);
     const badges = leaps.map(l => `<span style="display:inline-block;padding:1px 8px;margin-right:6px;background:#8b0000;color:#fff;border-radius:10px;font-weight:700;">${esc(l.ganZhi)}年${esc(l.text)}</span>`).join('');
-    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>`;
+    // 夏令时提示由后端给出文案与案例（1986–1991 年中国大陆），前端只显示
+    const dst = h.dstNote ? `<div style="margin-top:4px;padding:4px 8px;background:#fff4e0;border-left:3px solid #d98200;color:#7a4a00;">${esc(h.dstNote)}</div>` : '';
+    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>` + dst;
   } catch (e) { if (seq === calHintSeq) box.textContent = ''; }
 }
 
