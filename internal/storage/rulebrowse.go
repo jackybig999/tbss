@@ -201,7 +201,7 @@ type CalibrationItem struct {
 // ListCalibrations 考刻记录分页（按创建时间倒序）与总数，读用户库。
 func ListCalibrations(ctx context.Context, limit, offset int) ([]CalibrationItem, int, error) {
 	rows, err := UserDB.QueryContext(ctx, `
-		SELECT id, COALESCE(user_id, ''), COALESCE(precise_time, '{}'), adjust_value, confidence, COALESCE(created_at, '')
+		SELECT id, COALESCE(user_id, ''), COALESCE(precise_time, '{}'), COALESCE(adjust_value, 0), COALESCE(confidence, 0), COALESCE(created_at, '')
 		FROM calibration_records
 		ORDER BY created_at DESC
 		LIMIT ? OFFSET ?

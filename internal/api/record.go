@@ -90,7 +90,7 @@ func HandleUserRecordPost(c *gin.Context) {
 		TiaowenNos: string(twStr), ResultJSON: string(resStr),
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "保存记录失败: " + err.Error()})
+		respondInternalError(c, "RECORD", err, "保存记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"record_id": id}})
@@ -182,8 +182,7 @@ func HandleAdminUserRecords(c *gin.Context) {
 
 	list, count, err := storage.ListAllUserRecords(c.Request.Context(), limit, offset)
 	if err != nil {
-		log.Printf("[RECORD] 管理端查询用户记录失败: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "查询用户记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})
@@ -202,8 +201,7 @@ func HandleAdminGuestRecords(c *gin.Context) {
 
 	list, count, err := storage.ListAllGuestRecords(c.Request.Context(), limit, offset)
 	if err != nil {
-		log.Printf("[RECORD] 管理端查询游客记录失败: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "查询游客记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})

@@ -67,10 +67,14 @@ func HandleUserRegister(c *gin.Context) {
 		BirthDate: req.BirthDate, Gender: req.Gender, Email: req.Email, Phone: req.Phone,
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "注册失败: " + err.Error()})
+		respondInternalError(c, "AUTH", err, "注册失败")
 		return
 	}
-	token, _ := storage.GenerateToken(id, req.Username, "user", "user", "")
+	token, err := storage.GenerateToken(id, req.Username, "user", "user", "")
+	if err != nil {
+		respondInternalError(c, "AUTH", err, "签发登录凭证失败")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
@@ -103,7 +107,11 @@ func HandleUserLogin(c *gin.Context) {
 	// 用户登录：严格仅查 user 表，杜绝与管理员表混查混用
 	u, err := storage.FindUserByUsername(c.Request.Context(), trimmedUser)
 	if err == nil && storage.CheckPasswordHash(trimmedPass, u.PasswordHash) {
-		token, _ := storage.GenerateToken(u.ID, u.Username, "user", "user", "")
+		token, err := storage.GenerateToken(u.ID, u.Username, "user", "user", "")
+		if err != nil {
+			respondInternalError(c, "AUTH", err, "签发登录凭证失败")
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"data": gin.H{
@@ -141,7 +149,11 @@ func HandleAdminLogin(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "管理员用户名或密码错误"})
 		return
 	}
-	token, _ := storage.GenerateToken(adm.ID, adm.Username, "admin", adm.Role, adm.Permissions)
+	token, err := storage.GenerateToken(adm.ID, adm.Username, "admin", adm.Role, adm.Permissions)
+	if err != nil {
+		respondInternalError(c, "AUTH", err, "签发登录凭证失败")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
@@ -166,6 +178,9 @@ func HandleUserProfile(c *gin.Context) {
 	var u storage.UserAccount
 	if found, err := storage.FindUserByID(c.Request.Context(), claims.UserId); err == nil {
 		u = *found
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		respondInternalError(c, "AUTH", err, "读取用户资料失败")
+		return
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -265,6 +280,9 @@ func HandleChangePassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "旧密码和新密码不能为空"})
 		return
 	}
+	// 与注册、登录口径一致：首尾空白不算密码的一部分（登录会 trim，不 trim 的新密码改完就登录不上）。
+	req.OldPassword = strings.TrimSpace(req.OldPassword)
+	req.NewPassword = strings.TrimSpace(req.NewPassword)
 	if len(req.NewPassword) < 6 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "新密码长度至少6位"})
 		return

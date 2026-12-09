@@ -351,11 +351,29 @@ func HandleCalculationFull(c *gin.Context) {
 
 func HandleHuangJi(c *gin.Context) {
 	in := BirthInput{PlaceID: c.Query("placeId"), Timezone: c.Query("timezone")}
-	in.Year, _ = strconv.Atoi(c.Query("year"))
-	in.Month, _ = strconv.Atoi(c.Query("month"))
-	in.Day, _ = strconv.Atoi(c.Query("day"))
-	in.Hour, _ = strconv.Atoi(c.Query("hour"))
-	in.Minute, _ = strconv.Atoi(c.Query("minute"))
+	// 数字参数：缺省按 0（随后由“缺少公历年月日”等校验拦下），但写了却不是整数必须 400，不能悄悄按 0 排盘。
+	var badParam string
+	intQuery := func(name, def string) int {
+		raw := c.Query(name)
+		if raw == "" {
+			raw = def
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil && badParam == "" {
+			badParam = name
+		}
+		return v
+	}
+	in.Year = intQuery("year", "0")
+	in.Month = intQuery("month", "0")
+	in.Day = intQuery("day", "0")
+	in.Hour = intQuery("hour", "0")
+	in.Minute = intQuery("minute", "0")
+	age := intQuery("age", "0")
+	if badParam != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": badParam + " 必须是整数"})
+		return
+	}
 	if v := c.Query("longitude"); v != "" {
 		lon, err := strconv.ParseFloat(v, 64)
 		if err != nil {
@@ -365,7 +383,6 @@ func HandleHuangJi(c *gin.Context) {
 		in.Longitude = &lon
 	}
 	gender := c.DefaultQuery("gender", "男")
-	age, _ := strconv.Atoi(c.DefaultQuery("age", "0"))
 
 	if in.Year < 1000 || in.Month < 1 || in.Day < 1 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "缺少公历年月日参数"})

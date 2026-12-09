@@ -320,7 +320,7 @@ func HandleAdminDeleteAdmin(c *gin.Context) {
 func HandleAdminTbRules(c *gin.Context) {
 	list, err := storage.ListTbRules(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询铁板规则失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
@@ -342,7 +342,7 @@ func HandleAdminTbArticles(c *gin.Context) {
 	limit, offset := adminPageParams(c)
 	list, total, err := storage.ListTbArticles(c.Request.Context(), c.Query("category"), limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询铁板条文失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -356,7 +356,7 @@ func HandleAdminTbArticles(c *gin.Context) {
 func HandleAdminZwRules(c *gin.Context) {
 	list, err := storage.ListZwRules(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询紫微规则失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
@@ -366,8 +366,7 @@ func HandleAdminZwArticles(c *gin.Context) {
 	limit, offset := adminPageParams(c)
 	list, total, err := storage.ListZwArticles(c.Request.Context(), c.Query("category"), limit, offset)
 	if err != nil {
-		log.Printf("[ADMIN] 查询紫微断文失败: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询紫微断文失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "total": total, "data": list})
@@ -376,8 +375,7 @@ func HandleAdminZwArticles(c *gin.Context) {
 func HandleAdminMlRules(c *gin.Context) {
 	list, err := storage.ListMlRules(c.Request.Context())
 	if err != nil {
-		log.Printf("[ADMIN] 查询六爻规则失败: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询六爻规则失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
@@ -396,8 +394,7 @@ func HandleAdminCalibrations(c *gin.Context) {
 
 	items, total, err := storage.ListCalibrations(c.Request.Context(), limit, offset)
 	if err != nil {
-		log.Printf("[ADMIN] 查询考刻记录失败: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询考刻记录失败")
 		return
 	}
 	totalPages := (total + limit - 1) / limit
