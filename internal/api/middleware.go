@@ -248,8 +248,9 @@ func AuthMiddleware(requiredType string) gin.HandlerFunc {
 				return
 			}
 		} else if requiredType == "user" {
-			// 用户端必须是有效用户（admin 也可兼容读取，但用户不能越权到 admin）
-			if claims.Type != "user" && claims.Type != "admin" {
+			// 用户端只认用户令牌。管理员令牌来自另一张表，id 与用户名各自编号，
+			// 放行会让管理员令牌冒充同名或同 id 的用户读写记录、读取资料。
+			if claims.Type != "user" {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 					"success": false,
 					"error":   "权限不足：非有效用户身份",

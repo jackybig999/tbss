@@ -84,3 +84,31 @@ func TestInternalErrorTextDoesNotLeakDatabaseDetails(t *testing.T) {
 		}
 	}
 }
+
+// 用户端接口只认用户令牌：管理员令牌来自另一张表，不能冒充同名或同 id 的用户。
+func TestUserRoutesRejectAdminToken(t *testing.T) {
+	f := newFullFixture(t)
+	_, out := f.call("POST", "/api/auth/admin/login", "", `{"username":"superadmin","password":"Admin-Init-1"}`)
+	adminTok := dataOf(out)["token"].(string)
+	code, out := f.call("POST", "/api/auth/user/register", "",
+		`{"username":"frank","password":"pw-frank-123","email":"f@x.co","birth_date":"1990-05-15","gender":"男"}`)
+	if code != 200 {
+		t.Fatalf("注册: %d %v", code, out)
+	}
+	userTok := dataOf(out)["token"].(string)
+
+	routes := []struct{ method, path, body string }{
+		{"GET", "/api/auth/user/profile", ""},
+		{"GET", "/api/user/records", ""},
+		{"GET", "/api/user/records/1", ""},
+		{"POST", "/api/user/record", `{"birth_date":"1990-05-15","birth_time":"12:00","gender":"男","sizhu":{"nian":"庚午"},"gua_name":"夬","yuan_tang":6,"huang_ji":1711,"result_json":{},"tiaowen_refs":[1711]}`},
+	}
+	for _, r := range routes {
+		if code, out := f.call(r.method, r.path, adminTok, r.body); code != 403 {
+			t.Errorf("%s %s 用管理员令牌应 403，得到 %d %v", r.method, r.path, code, out)
+		}
+		if code, _ := f.call(r.method, r.path, userTok, r.body); code == 401 || code == 403 {
+			t.Errorf("%s %s 用用户令牌不应被鉴权拒绝，得到 %d", r.method, r.path, code)
+		}
+	}
+}
