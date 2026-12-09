@@ -91,8 +91,12 @@ function stopInactivityTimer() {
   inactivityTimer = null;
   localStorage.removeItem(ACTIVITY_KEY);
 }
+// 页面脚本用 let 声明 authToken：本文件先于它加载，加载窗口内的事件会碰到未初始化的绑定（TDZ），
+// 此时 typeof 也会抛 ReferenceError。只吞这一种错误——页面还没准备好，没有会话可续。
 ['click', 'mousemove', 'keydown', 'scroll', 'touchstart'].forEach(evt => {
-  document.addEventListener(evt, () => markActive(false), true);
+  document.addEventListener(evt, () => {
+    try { markActive(false); } catch (e) { if (!(e instanceof ReferenceError)) throw e; }
+  }, true);
 });
 
 function openChangePasswordModal() {
