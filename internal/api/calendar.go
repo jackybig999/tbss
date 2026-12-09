@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 
 	"github.com/gin-gonic/gin"
 )
@@ -12,8 +13,8 @@ import (
 // HandleCalendarPlaces 出生地表（经度与时区），前端据此生成出生地下拉框；业务数据只在后端维护。
 func HandleCalendarPlaces(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"places":    engine.Places,
-		"timezones": engine.AllowedTimezones(),
+		"places":    pillars.Places,
+		"timezones": pillars.AllowedTimezones(),
 	}})
 }
 

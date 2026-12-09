@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 	"tbgo/internal/storage"
 	"time"
 
@@ -45,8 +46,8 @@ type CalcRequest struct {
 	ChildCount   *int   `json:"child_count"`
 
 	// 以下两项由 resolveBirthTime 填写：换算过程，以及排盘用的出生时刻（Year…Minute 已被替换为真太阳时）。
-	Solar  *engine.SolarTimeResult `json:"-"`
-	Moment engine.BirthMoment      `json:"-"`
+	Solar  *pillars.SolarTimeResult `json:"-"`
+	Moment pillars.BirthMoment      `json:"-"`
 }
 
 func parseCalcRequest(c *gin.Context) (*CalcRequest, error) {
@@ -517,7 +518,7 @@ func HandleCalibrate(c *gin.Context) {
 // calibrateResponse 在考刻结果之外带上真太阳时换算过程，前端用同一张卡片标注（与排盘页一致）。
 type calibrateResponse struct {
 	engine.CalibrateResult
-	SolarTime engine.SolarTimeResult `json:"solarTime"`
+	SolarTime pillars.SolarTimeResult `json:"solarTime"`
 }
 
 func HandleKunjiTables(c *gin.Context) {

@@ -3,7 +3,7 @@ package api
 import (
 	"fmt"
 
-	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
 )
 
 // BirthInput 是所有“按出生时间排盘”的接口（排盘、皇极、坤集考刻）共用的出生信息：
@@ -25,8 +25,8 @@ type BirthInput struct {
 
 // ResolvedBirth 是 Resolve 的结果：换算过程（给前端标注）和排盘用的出生时刻。
 type ResolvedBirth struct {
-	Solar  engine.SolarTimeResult
-	Moment engine.BirthMoment
+	Solar  pillars.SolarTimeResult
+	Moment pillars.BirthMoment
 }
 
 // Resolve 校验出生时间并换算：
@@ -37,14 +37,14 @@ func (in BirthInput) Resolve() (*ResolvedBirth, error) {
 	if err := validateBirthInput(in.Year, in.Month, in.Day, in.Hour, in.Minute); err != nil {
 		return nil, err
 	}
-	var res engine.SolarTimeResult
+	var res pillars.SolarTimeResult
 	switch {
 	case in.PlaceID != "" && in.PlaceID != "none":
-		p, ok := engine.FindPlace(in.PlaceID)
+		p, ok := pillars.FindPlace(in.PlaceID)
 		if !ok {
 			return nil, fmt.Errorf("未知的出生地 %q", in.PlaceID)
 		}
-		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: in.Year, Month: in.Month, Day: in.Day, Hour: in.Hour, Minute: in.Minute, Longitude: p.Lon, Timezone: p.TZ})
+		r, err := pillars.ComputeSolarTime(pillars.SolarTimeInput{Year: in.Year, Month: in.Month, Day: in.Day, Hour: in.Hour, Minute: in.Minute, Longitude: p.Lon, Timezone: p.TZ})
 		if err != nil {
 			return nil, err
 		}
@@ -55,17 +55,17 @@ func (in BirthInput) Resolve() (*ResolvedBirth, error) {
 		if tz == "" {
 			tz = "Asia/Shanghai"
 		}
-		if !engine.IsAllowedTimezone(tz) {
+		if !pillars.IsAllowedTimezone(tz) {
 			return nil, fmt.Errorf("不支持的时区 %q", tz)
 		}
-		r, err := engine.ComputeSolarTime(engine.SolarTimeInput{Year: in.Year, Month: in.Month, Day: in.Day, Hour: in.Hour, Minute: in.Minute, Longitude: *in.Longitude, Timezone: tz})
+		r, err := pillars.ComputeSolarTime(pillars.SolarTimeInput{Year: in.Year, Month: in.Month, Day: in.Day, Hour: in.Hour, Minute: in.Minute, Longitude: *in.Longitude, Timezone: tz})
 		if err != nil {
 			return nil, err
 		}
 		r.PlaceName = "手动输入经度"
 		res = r
 	default:
-		res = engine.NoCorrection(in.Year, in.Month, in.Day, in.Hour, in.Minute)
+		res = pillars.NoCorrection(in.Year, in.Month, in.Day, in.Hour, in.Minute)
 	}
 	e := res.Effective
 	if err := validateBirthInput(e.Year, e.Month, e.Day, e.Hour, e.Minute); err != nil {

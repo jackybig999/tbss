@@ -1,6 +1,9 @@
 package api
 
-import "tbgo/internal/engine"
+import (
+	"tbgo/internal/engine"
+	"tbgo/internal/pillars"
+)
 
 // 排盘接口（/api/calculate、/api/calculation/result、/api/calculation/full）的响应契约。
 // 字段与 JSON 键逐一列出，不内嵌 engine 的结构体：引擎里新增字段不会悄悄进入对外响应，
@@ -12,34 +15,34 @@ type calcResponse struct {
 }
 
 type calcData struct {
-	SolarTime       *engine.SolarTimeResult `json:"solarTime"`
-	Input           map[string]any          `json:"input"`
-	Lunar           map[string]any          `json:"lunar"`
-	Sizhu           engine.SiZhu            `json:"sizhu"`
-	BaziNums        []engine.BaZiNumItem    `json:"baziNums"`
-	TianShu         int                     `json:"tianShu"`
-	DiShu           int                     `json:"diShu"`
-	TianGua         string                  `json:"tianGua"`
-	DiGua           string                  `json:"diGua"`
-	NianYang        bool                    `json:"nianYang"`
-	ShiChen         string                  `json:"shiChen"`
-	GuaInfo         engine.GuaInfo          `json:"guaInfo"`
-	PillarGua       engine.PillarGuaSet     `json:"pillarGua"`
-	YuanTang        engine.YuanTangInfo     `json:"yuanTang"`
-	XianTianLines   []int                   `json:"xianTianLines"`
-	HouTianLines    []int                   `json:"houTianLines"`
-	HouTianName     string                  `json:"houTianName"`
-	HouTianFullName string                  `json:"houTianFullName"`
-	HuNei           string                  `json:"huNei"`
-	HuWai           string                  `json:"huWai"`
-	HuNeiLines      []int                   `json:"huNeiLines"`
-	HuWaiLines      []int                   `json:"huWaiLines"`
-	HuGuaHe         string                  `json:"huGuaHe"`
-	ShiYing         [2]int                  `json:"shiYing"`
-	NayinInfo       map[string]string       `json:"nayinInfo"`
-	ZhiYun          []engine.ZhiYunItem     `json:"zhiYun"`
-	YaoHours        []string                `json:"yaoHours"`
-	Jiaze           engine.JiazeResult      `json:"jiaze"`
+	SolarTime       *pillars.SolarTimeResult `json:"solarTime"`
+	Input           map[string]any           `json:"input"`
+	Lunar           map[string]any           `json:"lunar"`
+	Sizhu           engine.SiZhu             `json:"sizhu"`
+	BaziNums        []engine.BaZiNumItem     `json:"baziNums"`
+	TianShu         int                      `json:"tianShu"`
+	DiShu           int                      `json:"diShu"`
+	TianGua         string                   `json:"tianGua"`
+	DiGua           string                   `json:"diGua"`
+	NianYang        bool                     `json:"nianYang"`
+	ShiChen         string                   `json:"shiChen"`
+	GuaInfo         engine.GuaInfo           `json:"guaInfo"`
+	PillarGua       engine.PillarGuaSet      `json:"pillarGua"`
+	YuanTang        engine.YuanTangInfo      `json:"yuanTang"`
+	XianTianLines   []int                    `json:"xianTianLines"`
+	HouTianLines    []int                    `json:"houTianLines"`
+	HouTianName     string                   `json:"houTianName"`
+	HouTianFullName string                   `json:"houTianFullName"`
+	HuNei           string                   `json:"huNei"`
+	HuWai           string                   `json:"huWai"`
+	HuNeiLines      []int                    `json:"huNeiLines"`
+	HuWaiLines      []int                    `json:"huWaiLines"`
+	HuGuaHe         string                   `json:"huGuaHe"`
+	ShiYing         [2]int                   `json:"shiYing"`
+	NayinInfo       map[string]string        `json:"nayinInfo"`
+	ZhiYun          []engine.ZhiYunItem      `json:"zhiYun"`
+	YaoHours        []string                 `json:"yaoHours"`
+	Jiaze           engine.JiazeResult       `json:"jiaze"`
 
 	HuangJi       calcHuangJi               `json:"huangJi"`
 	HuangJiCalc   map[string]string         `json:"huangJiCalc"`

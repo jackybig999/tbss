@@ -10,7 +10,7 @@ import (
 )
 
 // 架构守卫：把“层与层的依赖方向”和“出生时间只有一个入口”写成测试，改动破坏边界时直接失败，
-// 而不是靠人记得。边界：cmd/server → api → engine → storage，只许向右依赖。
+// 而不是靠人记得。边界：cmd/server → api → engine → (pillars, storage)，只许向右依赖；pillars 不依赖项目内任何包。
 func importsOf(t *testing.T, dir string) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
@@ -36,8 +36,9 @@ func importsOf(t *testing.T, dir string) map[string][]string {
 func TestPackageDependencyDirection(t *testing.T) {
 	allowed := map[string][]string{
 		"../../internal/storage": {},
-		"../../internal/engine":  {"tbgo/internal/storage"},
-		"../../internal/api":     {"tbgo/internal/storage", "tbgo/internal/engine"},
+		"../../internal/pillars": {}, // 四柱模块：只依赖第三方历法库，不依赖项目内任何包
+		"../../internal/engine":  {"tbgo/internal/storage", "tbgo/internal/pillars"},
+		"../../internal/api":     {"tbgo/internal/storage", "tbgo/internal/engine", "tbgo/internal/pillars"},
 	}
 	for dir, ok := range allowed {
 		for f, imps := range importsOf(t, dir) {
@@ -47,7 +48,7 @@ func TestPackageDependencyDirection(t *testing.T) {
 					found = found || p == a
 				}
 				if !found {
-					t.Errorf("%s 依赖了 %s，违反 cmd → api → engine → storage 的单向依赖", filepath.Base(f), p)
+					t.Errorf("%s 依赖了 %s，违反 cmd → api → engine → (pillars, storage) 的单向依赖", filepath.Base(f), p)
 				}
 			}
 		}
@@ -58,7 +59,7 @@ func TestPackageDependencyDirection(t *testing.T) {
 // 其他接口文件不得直接调用换算函数，也不得用钟表时间直接调用 CalculateFull（须用 Resolve 得到的 Moment 走 CalculateFullAt）。
 func TestBirthTimeHasSingleEntry(t *testing.T) {
 	files, _ := filepath.Glob("../../internal/api/*.go")
-	forbidden := []string{"engine.ComputeSolarTime(", "engine.NoCorrection(", "engine.CalculateFull(", "engine.GetSiZhu(", "engine.ListDaYun("}
+	forbidden := []string{"engine.ComputeSolarTime(", "engine.NoCorrection(", "engine.CalculateFull(", "engine.GetSiZhu(", "engine.ListDaYun(", "pillars.ComputeSolarTime(", "pillars.NoCorrection("}
 	for _, f := range files {
 		base := filepath.Base(f)
 		if strings.HasSuffix(base, "_test.go") || base == "birth.go" {
