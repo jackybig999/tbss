@@ -168,7 +168,8 @@ async function checkAuth() {
 
 // ================= 数据库连接 =================
 
-checkAuth();
+// checkAuth() 的启动调用放在 admin-db.js 末尾：它的续体（onLoginSuccess → openAdminPanel）会用到后面几个脚本里的函数，
+// 经典脚本逐个加载，函数声明不跨脚本提升，必须等四个脚本都执行完再启动。
 
 async function checkDbConnection() {
   try {

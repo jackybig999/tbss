@@ -207,3 +207,5 @@ async function execDbSql() {
   }
 }
 
+// 页面启动：必须是最后加载的脚本的最后一条语句（见 admin-core.js 的说明）。
+checkAuth();

@@ -92,3 +92,36 @@ func TestSharedScriptsReferencedAndNotDuplicated(t *testing.T) {
 		}
 	}
 }
+
+// 后台脚本是按顺序逐个加载的经典脚本：函数声明不跨脚本提升，let/const 重名会让整份脚本 SyntaxError。
+//  1. 页面启动调用 checkAuth() 的续体（onLoginSuccess → openAdminPanel）要用到后面脚本里的函数，
+//     所以它必须是最后加载的脚本（admin-db.js）的最后一条语句；放进更早的脚本会在网络慢时把已登录的管理员踢回登录框。
+//  2. 四个后台脚本之间、以及与共享脚本之间，顶层 let/const/function 不得重名。
+func TestAdminScriptsBootstrapOrderAndNoDuplicateTopLevel(t *testing.T) {
+	order := []string{"public/js/admin-core.js", "public/js/admin-verify.js", "public/js/admin-panel.js", "public/js/admin-db.js"}
+	call := regexp.MustCompile(`(?m)^checkAuth\(\);`)
+	decl := regexp.MustCompile(`(?m)^(?:async function|function|const|let|var) ([A-Za-z0-9_$]+)`)
+	seen := map[string]string{}
+	for _, name := range append([]string{"public/js/common.js", "public/js/session.js", "public/js/birth.js"}, order...) {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("读取 %s: %v", name, err)
+		}
+		src := string(b)
+		last := name == order[len(order)-1]
+		if n := len(call.FindAllString(src, -1)); last && n != 1 {
+			t.Errorf("%s 必须恰好有一处顶层 checkAuth();，实际 %d 处", name, n)
+		} else if !last && n != 0 {
+			t.Errorf("%s 不得在顶层调用 checkAuth();（须放在最后加载的 admin-db.js 末尾）", name)
+		}
+		if last && !strings.HasSuffix(strings.TrimRight(src, "\n"), "checkAuth();") {
+			t.Errorf("%s 的最后一条语句必须是 checkAuth();", name)
+		}
+		for _, m := range decl.FindAllStringSubmatch(src, -1) {
+			if prev, dup := seen[m[1]]; dup {
+				t.Errorf("顶层名称 %s 在 %s 和 %s 中重复定义", m[1], prev, name)
+			}
+			seen[m[1]] = name
+		}
+	}
+}
