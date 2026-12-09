@@ -23,7 +23,7 @@ go run ./cmd/server
 | `MLDATA_PATH` | `$DB_DIR/mldata.db` | 规则与条文数据库路径。 |
 | `USERDATA_PATH` | `$DB_DIR/userdata.db` | 账号与业务记录数据库路径。 |
 | `REQUEST_BODY_LIMIT_BYTES` | `65536` | HTTP 请求体最大字节数，必须为正整数。 |
-| `CALCULATION_RATE_LIMIT` | `15` | 单个 TCP 对端在限流窗口内允许的测算请求数，必须为正整数。 |
+| `CALCULATION_RATE_LIMIT` | `30` | 单个 TCP 对端在限流窗口内允许的测算请求数，必须为正整数。 |
 | `CALCULATION_RATE_WINDOW_SECONDS` | `60` | 测算限流窗口秒数，范围为 1 到 86400。 |
 | `CORS_ALLOWED_ORIGINS` | 空 | 允许跨域的精确 Origin 列表，多个值用逗号分隔；默认不授权跨域来源。 |
 

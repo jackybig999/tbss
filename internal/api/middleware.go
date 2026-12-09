@@ -54,6 +54,13 @@ func newIPRateLimiter(limit int, window time.Duration) *ipRateLimiter {
 	}
 }
 
+// newLookupRateLimiter 历法辅助查询（出生地表、农历提示）专用，与测算额度分开计数。
+func newLookupRateLimiter(limit int, window time.Duration) *ipRateLimiter {
+	l := newIPRateLimiter(limit, window)
+	l.message = "查询过于频繁，请稍后重试"
+	return l
+}
+
 // newAuthRateLimiter 登录、注册、改密共用的按 IP 限流（防暴力猜密码），提示文案与测算限流区分。
 func newAuthRateLimiter(limit int, window time.Duration) *ipRateLimiter {
 	l := newIPRateLimiter(limit, window)

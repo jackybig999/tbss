@@ -40,7 +40,7 @@ language: go
 ## 剖面参数与服务运行约定
 
 - **SQLite（L0 §6.10）**：用户库配置 WAL、`busy_timeout=5000ms`、`synchronous=NORMAL`、每连接 `foreign_keys=ON`；用户库连接池上限为 1 个打开连接、1 个空闲连接，以串行化读写。规则库连接池上限为 10 个打开连接、5 个空闲连接，DSN 配置 `busy_timeout=5000ms` 与每连接 `foreign_keys=ON`。
-- **入站请求（L0 §7.3、§7.5）**：请求体上限默认 64 KiB，可由 `REQUEST_BODY_LIMIT_BYTES` 配置；测算接口默认每个来源 IP 每 60 秒 15 次，可用 `CALCULATION_RATE_LIMIT` 与 `CALCULATION_RATE_WINDOW_SECONDS` 配置。超限返回 413 或 429，限流响应含 `Retry-After`。限流状态表最多保留 4096 个来源地址；超出时淘汰最久未访问项。限流依据 TCP 对端地址；反向代理部署时同一代理出口会共享配额，需在可信网络边界处理客户端分流。跨域默认不授权任何 Origin，可用逗号分隔的 `CORS_ALLOWED_ORIGINS` 设置精确来源白名单；不发送 `Access-Control-Allow-Credentials`。当前接口使用 Bearer JWT；`JWT_SECRET` 必须经环境注入且不少于 32 字节；仅在尚无 `superadmin` 时要求 `ADMIN_INITIAL_PASSWORD`。不使用 Cookie 会话，因此 Cookie 属性不适用。
+- **入站请求（L0 §7.3、§7.5）**：请求体上限默认 64 KiB，可由 `REQUEST_BODY_LIMIT_BYTES` 配置；测算接口默认每个来源 IP 每 60 秒 30 次（出生地表、农历/闰月提示等历法辅助查询单独计数，默认每 60 秒 120 次，不占测算额度），可用 `CALCULATION_RATE_LIMIT` 与 `CALCULATION_RATE_WINDOW_SECONDS` 配置。超限返回 413 或 429，限流响应含 `Retry-After`。限流状态表最多保留 4096 个来源地址；超出时淘汰最久未访问项。限流依据 TCP 对端地址；反向代理部署时同一代理出口会共享配额，需在可信网络边界处理客户端分流。跨域默认不授权任何 Origin，可用逗号分隔的 `CORS_ALLOWED_ORIGINS` 设置精确来源白名单；不发送 `Access-Control-Allow-Credentials`。当前接口使用 Bearer JWT；`JWT_SECRET` 必须经环境注入且不少于 32 字节；仅在尚无 `superadmin` 时要求 `ADMIN_INITIAL_PASSWORD`。不使用 Cookie 会话，因此 Cookie 属性不适用。
 - **服务关闭（L0 §8.6）**：接受 SIGINT/SIGTERM；HTTP 排空上限当前为 5 秒，配置位置为 `cmd/server/main.go`。HTTP Server 读头/读/写/空闲超时分别为 10/30/60/120 秒，按服务端请求体与计算接口的保守初始估值设置，尚未以生产负载测量校准；最大请求头为 1 MiB。
 - **服务资源预算（L0 §9.1）**：目标部署资源、CPU/内存预算与压测基线尚未确定；任何吞吐量和压缩率数字在获得可复现实测前均不作为承诺。部署前须记录基准负载和资源曲线。
 - **后台任务（L0 §9.2）**：API 异步后台任务并发上限为 64，每项最多运行 5 秒；HTTP 停止接收并排空请求后，进程最多等待 5 秒让任务结束，超时则记录错误并继续退出。

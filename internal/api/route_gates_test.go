@@ -24,6 +24,7 @@ func TestRouteGateSnapshot(t *testing.T) {
 		opts := DefaultRouterOptions()
 		opts.CalculationRateLimit = 1
 		opts.CalculationRateWindow = time.Hour
+		opts.LookupRateLimit = 1
 		opts.AuthRateLimit = 1
 		opts.AuthRateWindow = time.Hour
 		r := SetupRouterWithOptions("", opts)

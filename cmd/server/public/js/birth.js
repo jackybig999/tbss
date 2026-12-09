@@ -57,10 +57,18 @@ function getPlacePayload() {
 }
 
 let calHintSeq = 0;
+let calHintTimer = null;
+const calHintCache = new Map(); // 日期 -> 后端返回的提示数据，同一天不重复请求
 let calDstNote = ''; // 后端给的夏令时提示（所选日期不在夏令时期间时为空）
 
 // 出生日期下方只放两样：农历一句话；该年有闰月时再加一枚小标签。文案由后端 /api/calendar/info 给出。
-async function updateCalHint() {
+// 改日期时先等 350ms 再请求：连续改年月日只发最后一次，免得白白消耗服务端额度。
+function updateCalHint() {
+  clearTimeout(calHintTimer);
+  calHintTimer = setTimeout(doUpdateCalHint, 350);
+}
+
+async function doUpdateCalHint() {
   const box = document.getElementById(PLACE_ID + 'CalHint');
   const dateStr = (document.getElementById(DATE_ID) || {}).value;
   if (!box) return;
@@ -68,11 +76,15 @@ async function updateCalHint() {
   const [y, m, d] = dateStr.split('-').map(Number);
   const seq = ++calHintSeq;
   try {
-    const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
-    const j = await res.json();
-    if (seq !== calHintSeq) return; // 已有更新的请求
-    if (!j.success) { box.textContent = j.error || ''; calDstNote = ''; updateDstHint(); return; }
-    const h = j.data;
+    let h = calHintCache.get(dateStr);
+    if (!h) {
+      const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
+      const j = await res.json();
+      if (seq !== calHintSeq) return; // 已有更新的请求
+      if (!j.success) { box.textContent = j.error || ''; calDstNote = ''; updateDstHint(); return; }
+      h = j.data;
+      calHintCache.set(dateStr, h);
+    } else if (seq !== calHintSeq) return;
     const tags = (h.leaps || []).map(t => `<span style="display:inline-block;margin-left:6px;padding:0 7px;border:1px solid #e3b5b5;background:#fdf3f3;color:#8b0000;border-radius:10px;font-size:0.92em;">${esc(t)}</span>`).join('');
     box.innerHTML = `<span style="color:#666;">农历 <strong style="color:#444;">${esc(h.lunar || '')}</strong></span>${tags}`;
     calDstNote = h.dstNote || '';

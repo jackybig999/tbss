@@ -1679,7 +1679,8 @@ async function calculate() {
     });
     const result = await res.json();
     if (!result.success) {
-      alert('测算失败: ' + (result.error || '未知错误'));
+      const wait = res.status === 429 ? parseInt(res.headers.get('Retry-After'), 10) : NaN;
+      alert('测算失败: ' + (result.error || '未知错误') + (Number.isFinite(wait) ? `（约 ${wait} 秒后可再试）` : ''));
       return;
     }
 

@@ -88,7 +88,7 @@ func LoadConfig() *Config {
 		MldataPath:            mldataPath,
 		UserdataPath:          userdataPath,
 		RequestBodyLimitBytes: positiveInt64Env("REQUEST_BODY_LIMIT_BYTES", 64*1024),
-		CalculationRateLimit:  positiveIntEnv("CALCULATION_RATE_LIMIT", 15),
+		CalculationRateLimit:  positiveIntEnv("CALCULATION_RATE_LIMIT", 30),
 		CalculationRateWindow: positiveSecondsEnv("CALCULATION_RATE_WINDOW_SECONDS", 60),
 		CORSAllowedOrigins:    stringListEnv("CORS_ALLOWED_ORIGINS"),
 	}
