@@ -95,7 +95,7 @@ func TestCalcAsyncPersistenceCharacterization(t *testing.T) {
 	// ---- 考刻 → calibration_records：带有效令牌记用户名，否则记 guest（路由保持公开）。
 	cal := `{"year":1988,"month":6,"day":15,"hour":14,"minute":0,"gender":"男","fatherZodiac":"龙","motherZodiac":"鸡"}`
 	if code, out := f.call("POST", "/api/calculation/calibrate", tok, cal); code != 200 {
-		t.Skipf("考刻需要完整规则库，当前夹具不可用: %d %v", code, out)
+		t.Fatalf("考刻应返回 200（database/mldata.db 已随仓库提交，不是夹具不可用）: %d %v", code, out)
 	}
 	if code, _ := f.call("POST", "/api/calculation/calibrate", "", cal); code != 200 {
 		t.Fatalf("游客考刻: %d", code)

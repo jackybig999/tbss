@@ -243,7 +243,7 @@ func TestCalibrateReturnsSolarTime(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 	if w.Code != 200 {
-		t.Skipf("考刻需要完整规则库，当前夹具不可用: %d %.100s", w.Code, w.Body.String())
+		t.Fatalf("考刻应返回 200（database/mldata.db 已随仓库提交，不是夹具不可用）: %d %.100s", w.Code, w.Body.String())
 	}
 	var out map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &out)

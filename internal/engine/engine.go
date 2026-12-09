@@ -49,7 +49,7 @@ func CalculateFullAt(bm BirthMoment, gender string) FullCalcResult {
 	sizhu, lunar, lunarJie := GetSiZhuAt(bm)
 	baziNums := GetBaZiNums(sizhu)
 	guaInfo := GetQiGua(sizhu, baziNums, gender, year)
-	guaInfo.WinterHalf = IsWinterHalf(lunarJie) // 冬至/夏至是节气，按绝对时刻
+	guaInfo.WinterHalf = IsWinterHalf(lunarJie) // 冬至/夏至按出生日期比较（含冬至当日），不精确到时刻
 	guaInfo.YangMonth = IsYangMonthZhi(sizhu.Yue.Zhi)
 	yuanTang := GetYuanTang(guaInfo, hour, gender, month)
 	yuanTang.KeepYao = BianKeepsYao(guaInfo, yuanTang.Yao)

@@ -110,6 +110,8 @@ func GetSiZhuAt(m BirthMoment) (SiZhu, *calendar.Lunar, *calendar.Lunar) {
 }
 
 // GetSiZhu 根据公历起四柱干支与农历（按日期比较节气，旧口径；排盘主流程已改用 GetSiZhuAt）。
+//
+// Deprecated: 非 Exact 口径，年/月柱在节气当天只比日期；新代码一律用 GetSiZhuAt。仅保留给古籍命例与对照测试。
 func GetSiZhu(year, month, day, hour, minute int) (SiZhu, *calendar.Lunar) {
 	solar := calendar.NewSolar(year, month, day, hour, minute, 0)
 	lunar := solar.GetLunar()
