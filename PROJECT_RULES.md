@@ -32,7 +32,7 @@ language: go
 - **四柱的两套时间**（口径见 `docs/TRUE_SOLAR_TIME.md`）：年柱、月柱及大运按出生的绝对时刻（北京时间）与节气交接时刻比对，必须用 lunar-go 的 `…Exact`（精确到秒）版本；日柱、时柱及起卦、元堂等后续排盘用真太阳时，真太阳时 ≥ 23:00 算第二天子时。
 - **数据访问**：新增代码中 HTTP 处理函数不得直接写 SQL，须经 `internal/storage` 的数据访问函数（查不到统一返回 `storage.ErrNotFound`，数据库错误不得丢弃）。账号表已迁入 `storage/accounts.go`；测算记录与考刻记录的读写已迁入 `storage/records.go`，后台统计、用户与管理员管理已迁入 `storage/stats.go`、`storage/accounts.go`，后台规则库与考刻列表已迁入 `storage/rulebrowse.go`。**例外**：超级管理员的“数据库浏览器”（`admin.go` 的库浏览/编辑接口）与“SQL 控制台”（`admin_sql.go`）本身就是对任意表的通用操作，允许在 handler 内直接访问数据库，但必须保持既有守卫（表名白名单、标识符校验、只读连接、行数与超时封顶、仅限超管并回库复核）；是否改为经 storage 封装，另行决定。
 - **路由**：按模块文件注册（`routes_calc / routes_reference / routes_auth / routes_admin`，静态资源在 `static.go`）；`router.go` 只做中间件装配与模块挂载。守卫：`TestRouteSnapshot` 固化每条路由与“未登录是否被拦”；有意改路由须 `UPDATE_GOLDEN=1` 重新生成快照并在提交里说明原因（L0 §4.1，契约不顺手改）。
-- **前端共享代码**：用户页、后台、考刻页共用的逻辑只放 `cmd/server/public/js/`（`common.js` 工具、`session.js` 会话与改密、`birth.js` 出生地与真太阳时卡片），页面通过 `SESSION_CONFIG / BIRTH_CONFIG` 配置，不得再复制一份；`.js` 与 `.html` 一样不被浏览器长期缓存。守卫：`TestSharedScriptsReferencedAndNotDuplicated`、`TestFrontendFreeTextIsEscaped`。
+- **前端共享代码**：用户页、后台、考刻页共用的逻辑只放 `cmd/server/public/js/`（`common.js` 工具、`session.js` 会话与改密、`birth.js` 出生地与真太阳时卡片），页面通过 `SESSION_CONFIG / BIRTH_CONFIG` 配置，不得再复制一份；`.js` 与 `.html` 一样不被浏览器长期缓存。守卫：`TestSharedScriptsReferencedAndNotDuplicated`、`TestFrontendFreeTextIsEscaped`。后台页面专用逻辑在 `js/admin-core.js`、`admin-verify.js`、`admin-panel.js`、`admin-db.js`（按此顺序加载，不是共享脚本，不得与共享函数重名）；`admin.html` 不再放内联业务脚本，新增后台逻辑写进对应文件，并加进上述两个守卫的文件清单。
 - **响应结构**：`/api/calculate`、`/api/calculation/result`、`/api/calculation/full` 的响应已改为有类型结构体（`internal/api/calc_response.go`），对外键集合由 `testdata/calc_response.golden` 键路径快照守住；新增或改动大响应（键数多、嵌套深）须用有类型结构体，并先固化键路径快照。其余键数少的小响应暂用 `gin.H`。
 
 ## 剖面参数与服务运行约定

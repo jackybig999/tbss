@@ -17,7 +17,8 @@ func TestFrontendFreeTextIsEscaped(t *testing.T) {
 	// 整个插值必须是一次完整的转义调用：${esc(...)}，不允许 ${esc(a)+b.content} 这种混写。
 	safe := regexp.MustCompile(`^\$\{(esc|escapeHtml|jsArg|encodeURIComponent)\([^{}]*\)\}$`)
 	concat := regexp.MustCompile(`\+\s*(?:data|err|c|r|it)\.(?:error|message|note|item|text|method|number|confidence|confidenceLevel|keHits|keLockHits)\b`)
-	for _, name := range []string{"public/index.html", "public/admin.html", "public/calibrate.html", "public/js/common.js", "public/js/session.js", "public/js/birth.js"} {
+	for _, name := range []string{"public/index.html", "public/admin.html", "public/calibrate.html", "public/js/common.js", "public/js/session.js", "public/js/birth.js",
+		"public/js/admin-core.js", "public/js/admin-verify.js", "public/js/admin-panel.js", "public/js/admin-db.js"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("读取 %s: %v", name, err)
@@ -58,7 +59,25 @@ func TestSharedScriptsReferencedAndNotDuplicated(t *testing.T) {
 			shared[m[1]] = js
 		}
 	}
-	src := regexp.MustCompile(`src="(/js/[a-z]+\.js)"`)
+	// 后台页面专用脚本（admin.html 内联脚本拆出）：不是共享脚本，但同样不得重复定义共享函数，
+	// 彼此之间也不得重名（后加载的会悄悄覆盖先加载的）。
+	pageOnly := map[string]string{}
+	for _, js := range []string{"public/js/admin-core.js", "public/js/admin-verify.js", "public/js/admin-panel.js", "public/js/admin-db.js"} {
+		b, err := os.ReadFile(js)
+		if err != nil {
+			t.Fatalf("后台脚本缺失 %s: %v", js, err)
+		}
+		for _, m := range fn.FindAllStringSubmatch(string(b), -1) {
+			if prev, dup := shared[m[1]]; dup {
+				t.Errorf("后台脚本 %s 又定义了共享函数 %s（已在 %s）", js, m[1], prev)
+			}
+			if prev, dup := pageOnly[m[1]]; dup {
+				t.Errorf("函数 %s 在 %s 和 %s 中重复定义", m[1], prev, js)
+			}
+			pageOnly[m[1]] = js
+		}
+	}
+	src := regexp.MustCompile(`src="(/js/[a-z-]+\.js)"`)
 	for _, page := range []string{"public/index.html", "public/admin.html", "public/calibrate.html"} {
 		b, _ := os.ReadFile(page)
 		for _, m := range src.FindAllStringSubmatch(string(b), -1) {
