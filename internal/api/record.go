@@ -213,7 +213,7 @@ func HandleAdminDeleteUserRecord(c *gin.Context) {
 		return
 	}
 	if err := storage.DeleteUserRecordById(strconv.FormatInt(id, 10)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "删除用户记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "记录已删除"})
@@ -225,7 +225,7 @@ func HandleAdminDeleteGuestRecord(c *gin.Context) {
 		return
 	}
 	if err := storage.DeleteGuestRecordById(strconv.FormatInt(id, 10)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "删除游客记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "记录已删除"})
@@ -250,7 +250,7 @@ func HandleAdminBatchDeleteUserRecords(c *gin.Context) {
 	}
 	affected, err := storage.BatchDeleteUserRecords(req.IDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "批量删除用户记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": fmt.Sprintf("已成功批量删除 %d 条记录", affected), "affected": affected})
@@ -271,7 +271,7 @@ func HandleAdminBatchDeleteGuestRecords(c *gin.Context) {
 	}
 	affected, err := storage.BatchDeleteGuestRecords(req.IDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "RECORD", err, "批量删除游客记录失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": fmt.Sprintf("已成功批量删除 %d 条记录", affected), "affected": affected})

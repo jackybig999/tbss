@@ -46,7 +46,12 @@ async function refreshSession() {
       // 别的标签页可能已经续期：只有 localStorage 里仍是这个旧令牌时才算真的失效
       const stored = localStorage.getItem(TOKEN_KEY);
       if (stored && stored !== old) { authToken = stored; return; }
-      if (authToken === old) expireSession('登录已失效（长时间未操作、账号被停用或登录已满 24 小时），请重新登录');
+      if (authToken === old) {
+        // 服务端会说明原因（如“密码已变更，请重新登录”）；读不到就用通用提示。alert 显示纯文本，不涉及 HTML。
+        let reason = '登录已失效（长时间未操作、账号被停用或登录已满 24 小时），请重新登录';
+        try { const d = await res.json(); if (d && d.error) reason = d.error; } catch (e) { /* 保持通用提示 */ }
+        if (authToken === old) expireSession(reason);
+      }
       return;
     }
     const data = await res.json();

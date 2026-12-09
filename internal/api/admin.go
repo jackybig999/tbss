@@ -177,7 +177,7 @@ func HandleAdminUsers(c *gin.Context) {
 
 	list, count, err := storage.ListUsers(c.Request.Context(), limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询用户列表失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": count, "data": list})
@@ -189,7 +189,7 @@ func HandleAdminDeleteUser(c *gin.Context) {
 		return
 	}
 	if err := storage.DeleteUserById(strconv.FormatInt(id, 10)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "删除用户失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "用户及其关联档案已删除"})
@@ -198,7 +198,7 @@ func HandleAdminDeleteUser(c *gin.Context) {
 func HandleAdminAdminsList(c *gin.Context) {
 	list, err := storage.ListAdmins(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "查询管理员列表失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "count": len(list), "data": list})
@@ -220,6 +220,9 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "参数错误"})
 		return
 	}
+	// 与登录、注册、改密码口径一致：首尾空白不算账号或密码的一部分，否则建好后登录不上。
+	req.Username = strings.TrimSpace(req.Username)
+	req.Password = strings.TrimSpace(req.Password)
 	if len(req.Username) < 5 || len(req.Password) < 6 || req.Email == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "用户名、密码或邮箱格式不符"})
 		return
@@ -242,7 +245,9 @@ func HandleAdminCreateAdmin(c *gin.Context) {
 		Role: req.Role, Permissions: string(permStr),
 	})
 	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"success": false, "error": "创建失败: " + err.Error()})
+		// 用户名或邮箱已存在是最常见的失败；不回传库的原文（含表名列名），细节只进日志。
+		log.Printf("[ADMIN] 创建管理员失败: %v", err)
+		c.JSON(http.StatusConflict, gin.H{"success": false, "error": "创建失败：用户名或邮箱可能已存在"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"id": id}})
@@ -291,7 +296,7 @@ func HandleAdminUpdateRole(c *gin.Context) {
 		return
 	}
 	if err := storage.SetAdminRole(c.Request.Context(), id, req.Role); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "更新管理员角色失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "角色已更新"})
@@ -311,7 +316,7 @@ func HandleAdminDeleteAdmin(c *gin.Context) {
 		return
 	}
 	if err := storage.DeleteAdmin(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": err.Error()})
+		respondInternalError(c, "ADMIN", err, "删除管理员失败")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "管理员已删除"})

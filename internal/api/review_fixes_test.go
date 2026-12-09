@@ -15,11 +15,13 @@ func TestHuangJiRejectsNonIntegerParams(t *testing.T) {
 	if code, out := f.call("GET", ok, "", ""); code != 200 {
 		t.Fatalf("合法参数应 200: %d %v", code, out)
 	}
-	for _, bad := range []string{"hour=abc", "age=abc", "minute=1.5", "year=19x0"} {
-		url := strings.Replace(ok, bad[:strings.Index(bad, "=")]+"=", "_ignored=", 1) + "&" + bad
+	// 每个坏值都必须靠“整数校验”才会 400：其余参数合法，且报错文本点名出错的参数。
+	for _, bad := range []struct{ name, val string }{{"hour", "abc"}, {"age", "abc"}, {"minute", "1.5"}, {"day", "15abc"}, {"month", "5x"}, {"year", "19x0"}} {
+		url := strings.Replace(ok, bad.name+"=", "_x"+bad.name+"=", 1) + "&" + bad.name + "=" + bad.val
 		code, out := f.call("GET", url, "", "")
-		if code != 400 || out["success"] != false {
-			t.Errorf("%s 应 400，得到 %d %v", bad, code, out)
+		msg, _ := out["error"].(string)
+		if code != 400 || out["success"] != false || !strings.Contains(msg, bad.name) || !strings.Contains(msg, "整数") {
+			t.Errorf("%s=%s 应因“必须是整数”回 400 并点名参数，得到 %d %v", bad.name, bad.val, code, out)
 		}
 	}
 	// 留空视为未填（与旧行为一致），不是错误
@@ -64,9 +66,10 @@ func TestInternalErrorTextDoesNotLeakDatabaseDetails(t *testing.T) {
 	at := dataOf(out)["token"].(string)
 	for path, table := range map[string]string{
 		"/api/admin/zw-articles": "zw_data", "/api/admin/tb-rules": "tb_rule", "/api/admin/calibrations": "calibration_records",
+		"/api/admin/users": "user",
 	} {
 		db := storage.TbDB
-		if table == "calibration_records" {
+		if table == "calibration_records" || table == "user" {
 			db = storage.UserDB
 		}
 		if _, err := db.Exec("DROP TABLE " + table); err != nil {
@@ -160,5 +163,34 @@ func TestRefreshRejectsTokenAfterPasswordChange(t *testing.T) {
 	}
 	if code, _ := f.call("POST", "/api/auth/refresh", admTok, ""); code != 401 {
 		t.Errorf("管理员改密后旧令牌续期应 401，得到 %d", code)
+	}
+}
+
+// 删除接口与创建管理员的失败文本同样不得带库的原文；创建管理员的密码首尾空白按登录口径去掉。
+func TestAdminWriteErrorsDoNotLeakAndCreateAdminTrims(t *testing.T) {
+	f := newFullFixture(t)
+	_, out := f.call("POST", "/api/auth/admin/login", "", `{"username":"superadmin","password":"Admin-Init-1"}`)
+	at := dataOf(out)["token"].(string)
+
+	body := `{"username":"manager-one","password":"  Mgr-pass-1  ","email":"m1@x.co","role":"manager"}`
+	if code, out := f.call("POST", "/api/admin/admins", at, body); code != 200 {
+		t.Fatalf("创建管理员: %d %v", code, out)
+	}
+	if code, _ := f.call("POST", "/api/auth/admin/login", "", `{"username":"manager-one","password":"Mgr-pass-1"}`); code != 200 {
+		t.Errorf("密码首尾带空格创建的管理员，按去空格的密码应能登录，得到 %d", code)
+	}
+	code, out := f.call("POST", "/api/admin/admins", at, body) // 重复创建
+	msg, _ := out["error"].(string)
+	if code != 409 || msg == "" || strings.Contains(msg, "UNIQUE") || strings.Contains(msg, "constraint") || strings.Contains(msg, "admin.") {
+		t.Errorf("重复创建应 409 且不带库的原文，得到 %d %q", code, msg)
+	}
+
+	if _, err := storage.UserDB.Exec("DROP TABLE usercs"); err != nil {
+		t.Fatal(err)
+	}
+	code, out = f.call("DELETE", "/api/admin/record/user/1", at, "")
+	msg, _ = out["error"].(string)
+	if code != 500 || msg == "" || strings.Contains(msg, "usercs") || strings.Contains(msg, "no such table") {
+		t.Errorf("删除失败应 500 且不带库的原文，得到 %d %q", code, msg)
 	}
 }
