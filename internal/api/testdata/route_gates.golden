@@ -46,11 +46,11 @@ POST   /api/admin/admins                          普通管理员=403  限流=�
 POST   /api/admin/db/sql/:db                      普通管理员=403  限流=否
 POST   /api/admin/records/guest/batch-delete      普通管理员=放行   限流=否
 POST   /api/admin/records/user/batch-delete       普通管理员=放行   限流=否
-POST   /api/auth/admin/login                      普通管理员=-    限流=否
-POST   /api/auth/change-password                  普通管理员=-    限流=否
+POST   /api/auth/admin/login                      普通管理员=-    限流=是
+POST   /api/auth/change-password                  普通管理员=-    限流=是
 POST   /api/auth/refresh                          普通管理员=-    限流=否
-POST   /api/auth/user/login                       普通管理员=-    限流=否
-POST   /api/auth/user/register                    普通管理员=-    限流=否
+POST   /api/auth/user/login                       普通管理员=-    限流=是
+POST   /api/auth/user/register                    普通管理员=-    限流=是
 POST   /api/calculate                             普通管理员=-    限流=是
 POST   /api/calculation/calibrate                 普通管理员=-    限流=是
 POST   /api/calculation/full                      普通管理员=-    限流=是

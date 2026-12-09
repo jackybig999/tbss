@@ -41,7 +41,7 @@ func newFullFixture(t *testing.T) *fullFixture {
 		t.Fatalf("InitDatabases: %v", err)
 	}
 	t.Cleanup(storage.CloseDatabases)
-	return &fullFixture{t: t, router: SetupRouterWithOptions("", DefaultRouterOptions())}
+	return &fullFixture{t: t, router: SetupRouterWithOptions("", authFlowRouterOptions())}
 }
 
 func (f *fullFixture) call(method, path, token, body string) (int, map[string]any) {
@@ -173,4 +173,11 @@ func TestAuthFlowCharacterization(t *testing.T) {
 	if code, _ := f.call("GET", "/api/admin/admins", tok, ""); code != 403 {
 		t.Errorf("用户令牌访问管理接口应 403，实际 %d", code)
 	}
+}
+
+// authFlowRouterOptions 特征测试在同一 IP 上连续登录/改密很多次，放宽登录类限流；限流本身由 auth_ratelimit_test.go 覆盖。
+func authFlowRouterOptions() RouterOptions {
+	opts := DefaultRouterOptions()
+	opts.AuthRateLimit = 1000
+	return opts
 }

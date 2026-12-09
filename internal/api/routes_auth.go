@@ -4,8 +4,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// registerAuthRoutes 登录注册、令牌续期、改密，以及注册用户自己的档案与测算记录。
-func registerAuthRoutes(api *gin.RouterGroup) {
+// registerAuthRoutes 登录注册、改密（按 IP 限流防暴力猜密码）、令牌续期，以及注册用户自己的档案与测算记录。
+func registerAuthRoutes(api *gin.RouterGroup, authLimiter *ipRateLimiter) {
 	// 兼容测算记录
 	cs := api.Group("/cs")
 	{
@@ -15,13 +15,13 @@ func registerAuthRoutes(api *gin.RouterGroup) {
 	// 认证服务
 	auth := api.Group("/auth")
 	{
-		auth.POST("/user/register", HandleUserRegister)
-		auth.POST("/user/login", HandleUserLogin)
-		auth.POST("/admin/login", HandleAdminLogin)
+		auth.POST("/user/register", authLimiter.Middleware(), HandleUserRegister)
+		auth.POST("/user/login", authLimiter.Middleware(), HandleUserLogin)
+		auth.POST("/admin/login", authLimiter.Middleware(), HandleAdminLogin)
 		auth.POST("/refresh", HandleRefreshToken)
 		auth.GET("/user/profile", AuthMiddleware("user"), HandleUserProfile)
 		auth.GET("/me", HandleAuthMe)
-		auth.POST("/change-password", HandleChangePassword)
+		auth.POST("/change-password", authLimiter.Middleware(), HandleChangePassword)
 	}
 
 	// 注册用户个人档案与测算记录 (必须用户登录)

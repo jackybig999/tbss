@@ -11,6 +11,8 @@ type RouterOptions struct {
 	RequestBodyLimitBytes int64
 	CalculationRateLimit  int
 	CalculationRateWindow time.Duration
+	AuthRateLimit         int // 登录、注册、改密：每 IP 每窗口的最大尝试次数
+	AuthRateWindow        time.Duration
 	CORSAllowedOrigins    []string
 }
 
@@ -19,6 +21,8 @@ func DefaultRouterOptions() RouterOptions {
 		RequestBodyLimitBytes: 64 * 1024,
 		CalculationRateLimit:  15,
 		CalculationRateWindow: time.Minute,
+		AuthRateLimit:         10,
+		AuthRateWindow:        time.Minute,
 	}
 }
 
@@ -38,6 +42,12 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 	if options.CalculationRateWindow <= 0 {
 		options.CalculationRateWindow = defaults.CalculationRateWindow
 	}
+	if options.AuthRateLimit <= 0 {
+		options.AuthRateLimit = defaults.AuthRateLimit
+	}
+	if options.AuthRateWindow <= 0 {
+		options.AuthRateWindow = defaults.AuthRateWindow
+	}
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -46,13 +56,15 @@ func SetupRouterWithOptions(publicDir string, options RouterOptions, embedded ..
 	r.Use(GzipMiddleware())
 	calculationLimiter := newIPRateLimiter(options.CalculationRateLimit, options.CalculationRateWindow)
 
+	authLimiter := newAuthRateLimiter(options.AuthRateLimit, options.AuthRateWindow)
+
 	api := r.Group("/api")
 	{
 		api.GET("/health", HandleHealth)
 		api.GET("/config", HandleConfig)
 		registerCalcRoutes(api, calculationLimiter)
 		registerReferenceRoutes(api)
-		registerAuthRoutes(api)
+		registerAuthRoutes(api, authLimiter)
 		registerAdminRoutes(api)
 	}
 

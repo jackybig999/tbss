@@ -15,7 +15,7 @@ import (
 
 // 路由门禁快照（补 TestRouteSnapshot 看不到的两件事）：
 //  1. 普通管理员（manager）访问每条 /api/admin/ 路由是被拦成 403（超管专属）还是放行——超管分组里误挪进/挪出一条路由都会翻转；
-//  2. 每条路由是否挂了测算限流：用限额 1 的新路由器连发两次，第二次 429 即挂了限流。
+//  2. 每条路由是否挂了限流（测算限流或登录类限流）：用限额 1 的新路由器连发两次，第二次 429 即挂了限流。
 //
 // 有意修改时：UPDATE_GOLDEN=1 go test ./internal/api -run TestRouteGateSnapshot ，并在提交里说明原因。
 func TestRouteGateSnapshot(t *testing.T) {
@@ -24,6 +24,8 @@ func TestRouteGateSnapshot(t *testing.T) {
 		opts := DefaultRouterOptions()
 		opts.CalculationRateLimit = 1
 		opts.CalculationRateWindow = time.Hour
+		opts.AuthRateLimit = 1
+		opts.AuthRateWindow = time.Hour
 		r := SetupRouterWithOptions("", opts)
 		var last int
 		for i := 0; i < 2; i++ {

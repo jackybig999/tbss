@@ -42,6 +42,7 @@ type ipRateLimiter struct {
 	entries map[string]rateLimitEntry
 	limit   int
 	window  time.Duration
+	message string
 }
 
 func newIPRateLimiter(limit int, window time.Duration) *ipRateLimiter {
@@ -49,7 +50,15 @@ func newIPRateLimiter(limit int, window time.Duration) *ipRateLimiter {
 		entries: make(map[string]rateLimitEntry),
 		limit:   limit,
 		window:  window,
+		message: "测算请求过于频繁，请稍后重试",
 	}
+}
+
+// newAuthRateLimiter 登录、注册、改密共用的按 IP 限流（防暴力猜密码），提示文案与测算限流区分。
+func newAuthRateLimiter(limit int, window time.Duration) *ipRateLimiter {
+	l := newIPRateLimiter(limit, window)
+	l.message = "登录、注册或改密尝试过于频繁，请稍后重试"
+	return l
 }
 
 func remoteIP(remoteAddr string) string {
@@ -102,7 +111,7 @@ func (l *ipRateLimiter) Middleware() gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"success": false,
 				"code":    "RATE_LIMITED",
-				"error":   "测算请求过于频繁，请稍后重试",
+				"error":   l.message,
 			})
 			return
 		}

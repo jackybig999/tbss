@@ -73,7 +73,7 @@ func newSuperFixture(t *testing.T) *superFixture {
 	}
 	return &superFixture{
 		hash:   hash,
-		router: SetupRouterWithOptions("", DefaultRouterOptions()),
+		router: SetupRouterWithOptions("", authFlowRouterOptions()),
 		tokens: map[string]string{
 			"super":       tok(1, "superadmin", "admin", "super"),
 			"super2":      tok(3, "supertwo", "admin", "super"),
