@@ -1,7 +1,6 @@
 package pillars
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -146,6 +145,5 @@ func ChinaDSTNote(year, month, day int) string {
 	if t := time.Date(year, time.Month(month), day, 12, 0, 0, 0, loc); !t.IsDST() {
 		return ""
 	}
-	return fmt.Sprintf("%d-%02d-%02d 在中国大陆夏令时期间（钟表比标准时早 1 小时）。系统不考虑夏令时，按所填时间当作标准时间；"+
-		"若出生时钟表读数是夏令时，请减 1 小时再填，例：%d-%02d-%02d 16:50 请填 15:50。", year, month, day, year, month, day)
+	return "该日在中国大陆夏令时期间，钟表比标准时早 1 小时；系统不考虑夏令时。"
 }

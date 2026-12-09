@@ -1018,7 +1018,8 @@ body {
       </div>
       <div class="form-group">
         <label>出生时间（钟表时间，24 小时制）</label>
-        <input type="time" id="birthTime" value="12:30">
+        <input type="time" id="birthTime" value="12:30" onchange="updateDstHint()" oninput="updateDstHint()">
+        <div id="birthPlaceDstHint" style="display:none;margin-top:6px;padding:4px 8px;font-size:0.85em;line-height:1.6;background:#fff4e0;border-left:3px solid #d98200;color:#7a4a00;"></div>
       </div>
       <div class="form-group">
         <label>出生地（用于真太阳时）</label>
@@ -1036,7 +1037,7 @@ body {
         </div>
       </div>
     </div>
-    <div class="form-note">按<strong>真太阳时</strong>排盘：请填出生时的钟表时间（当时当地使用的时间）并选择出生地，系统按出生地经度和均时差换算，<strong>不考虑夏令时</strong>（出生时若当地实行夏令时，请把钟表时间减 1 小时再填，例：16:50 填 15:50）；真太阳时过 23:00 算第二天子时。换算的每一步会显示在结果最上方。</div>
+    <div class="form-note">按<strong>真太阳时</strong>排盘：填出生时的钟表时间并选出生地，系统按经度和均时差换算（过 23:00 算次日子时），每一步显示在结果最上方。<strong>不考虑夏令时</strong>：当时若实行夏令时，请把钟表时间减 1 小时再填。</div>
     <details class="facts-panel" id="factsPanel">
       <summary>已知六亲（选填，用于核对初刻）</summary>
       <div class="facts-hint">填写后，系统会把年柱、日柱按六亲爻链算出的“初刻”与你填的生肖比对，给出需从初刻顺推几格。<br>坤集表每格相差 50，十二格一周必能对上，所以<strong>单个亲属对上不能证明考准</strong>；多个亲属都在同一格才有参考价值。</div>
@@ -1116,7 +1117,7 @@ window.SESSION_CONFIG = {
   // 普通用户 15 分钟；以管理员身份登录前台时按后台口径 5 分钟
   idleLimitMs: () => (currentUser && (currentUser.type === 'admin' || currentUser.role === 'super')) ? 5 * 60 * 1000 : 15 * 60 * 1000
 };
-window.BIRTH_CONFIG = { placeId: 'birthPlace', dateId: 'birthDate', allowNone: false };
+window.BIRTH_CONFIG = { placeId: 'birthPlace', dateId: 'birthDate', timeId: 'birthTime', allowNone: false };
 </script>
 <script src="/js/session.js"></script>
 <script src="/js/birth.js"></script>

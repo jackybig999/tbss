@@ -1,7 +1,8 @@
 // ================= 出生地 / 真太阳时 / 闰月提示（数据与换算都在后端，这里只负责显示） =================
 
-// 页面通过 window.BIRTH_CONFIG = { placeId, dateId, allowNone } 配置：
-// 出生地下拉框 id、出生日期输入框 id、是否提供“不修正”选项（后台对照古籍命例用）。
+// 页面通过 window.BIRTH_CONFIG = { placeId, dateId, timeId?, allowNone } 配置：
+// 出生地下拉框 id、出生日期输入框 id、出生时间输入框 id（可选，用于夏令时示例）、是否提供“不修正”选项（后台对照古籍命例用）。
+// 夏令时提示放在 id 为 <placeId>DstHint 的元素里（可选；没有则挂在日期提示下面）。
 const PLACE_ID = BIRTH_CONFIG.placeId;
 const DATE_ID = BIRTH_CONFIG.dateId;
 const ALLOW_NO_CORRECTION = !!BIRTH_CONFIG.allowNone;
@@ -56,25 +57,54 @@ function getPlacePayload() {
 }
 
 let calHintSeq = 0;
+let calDstNote = ''; // 后端给的夏令时提示（所选日期不在夏令时期间时为空）
+
+// 出生日期下方只放两样：农历一句话；该年有闰月时再加一枚小标签。文案由后端 /api/calendar/info 给出。
 async function updateCalHint() {
   const box = document.getElementById(PLACE_ID + 'CalHint');
   const dateStr = (document.getElementById(DATE_ID) || {}).value;
   if (!box) return;
-  if (!dateStr) { box.innerHTML = ''; return; }
+  if (!dateStr) { box.innerHTML = ''; calDstNote = ''; updateDstHint(); return; }
   const [y, m, d] = dateStr.split('-').map(Number);
   const seq = ++calHintSeq;
   try {
     const res = await fetch(`${API_BASE}/calendar/info?year=${y}&month=${m}&day=${d}`);
     const j = await res.json();
     if (seq !== calHintSeq) return; // 已有更新的请求
-    if (!j.success) { box.textContent = j.error || ''; return; }
+    if (!j.success) { box.textContent = j.error || ''; calDstNote = ''; updateDstHint(); return; }
     const h = j.data;
-    const leaps = [h.yearLeap, h.date.yearLeap].filter((l, i, a) => l.month > 0 && a.findIndex(x => x.lunarYear === l.lunarYear) === i);
-    const badges = leaps.map(l => `<span style="display:inline-block;padding:1px 8px;margin-right:6px;background:#8b0000;color:#fff;border-radius:10px;font-weight:700;">${esc(l.ganZhi)}年${esc(l.text)}</span>`).join('');
-    // 夏令时提示由后端给出文案与案例（1986–1991 年中国大陆），前端只显示
-    const dst = h.dstNote ? `<div style="margin-top:4px;padding:4px 8px;background:#fff4e0;border-left:3px solid #d98200;color:#7a4a00;">${esc(h.dstNote)}</div>` : '';
-    box.innerHTML = badges + `<span style="color:${leaps.length ? '#8b0000' : '#666'};">${esc(h.text)}</span>` + dst;
-  } catch (e) { if (seq === calHintSeq) box.textContent = ''; }
+    const tags = (h.leaps || []).map(t => `<span style="display:inline-block;margin-left:6px;padding:0 7px;border:1px solid #e3b5b5;background:#fdf3f3;color:#8b0000;border-radius:10px;font-size:0.92em;">${esc(t)}</span>`).join('');
+    box.innerHTML = `<span style="color:#666;">农历 <strong style="color:#444;">${esc(h.lunar || '')}</strong></span>${tags}`;
+    calDstNote = h.dstNote || '';
+    updateDstHint();
+  } catch (e) { if (seq === calHintSeq) { box.textContent = ''; calDstNote = ''; updateDstHint(); } }
+}
+
+// 钟表时间往前拨 1 小时（夏令时读数 → 标准时），只用于给出示例；返回 { text, prevDay }
+function minusOneHour(hhmm) {
+  const mt = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
+  if (!mt) return null;
+  const h = Number(mt[1]);
+  return { text: `${String((h + 23) % 24).padStart(2, '0')}:${mt[2]}`, prevDay: h === 0 };
+}
+
+// 出生时间下方：所选日期在夏令时期间才显示一行（浅橙底），并按当前填的时间给出换算示例。
+function updateDstHint() {
+  let el = document.getElementById(PLACE_ID + 'DstHint');
+  if (!el) { // 页面没留位置（后台、考刻页）：挂在日期提示下面
+    const box = document.getElementById(PLACE_ID + 'CalHint');
+    if (!box) return;
+    el = document.createElement('div');
+    el.id = PLACE_ID + 'DstHint';
+    el.style.cssText = 'margin-top:6px;padding:4px 8px;font-size:0.85em;line-height:1.6;background:#fff4e0;border-left:3px solid #d98200;color:#7a4a00;';
+    box.after(el);
+  }
+  if (!calDstNote) { el.style.display = 'none'; el.textContent = ''; return; }
+  const t = BIRTH_CONFIG.timeId ? (document.getElementById(BIRTH_CONFIG.timeId) || {}).value : '';
+  const std = minusOneHour(t);
+  const eg = std ? ` 若 ${esc(t)} 是夏令时读数，请改填 <strong>${std.prevDay ? '前一天 ' : ''}${esc(std.text)}</strong>。` : '';
+  el.style.display = '';
+  el.innerHTML = `${esc(calDstNote)}${eg || ' 请把夏令时读数减 1 小时再填。'}`;
 }
 
 function lonText(lon) { return lon >= 0 ? `东经 ${lon}°` : `西经 ${-lon}°`; }

@@ -30,7 +30,11 @@ type CalendarHint struct {
 		IsLeapMonth bool     `json:"isLeapMonth"`
 		YearLeap    LeapInfo `json:"yearLeap"` // 所选日期所属农历年的闰月
 	} `json:"date"`
-	Text string `json:"text"` // 直接给界面显示的一句话
+	Text string `json:"text"` // 一整句说明（兼容旧调用方；界面用下面两个短字段）
+	// Lunar 所选日期的农历，如“庚午年四月廿一”“庚午年闰五月初三”。
+	Lunar string `json:"lunar"`
+	// Leaps 与所选日期相关的有闰月的农历年（公历年同号的农历年、所选日期所属的农历年，去重），如“庚午年闰5月：06-23 ~ 07-21”；都没有闰月时为空。
+	Leaps []string `json:"leaps"`
 	// DSTNote 所选日期在中国大陆 1986–1991 夏令时期间时的提示与案例（只是提示，不影响换算），否则不出现。
 	DSTNote string `json:"dstNote,omitempty"`
 }
@@ -51,6 +55,18 @@ func leapInfoOfLunarYear(ly int) LeapInfo {
 		info.Start, info.End = first.ToYmd(), last.ToYmd()
 	}
 	return info
+}
+
+func (l LeapInfo) brief() string {
+	return fmt.Sprintf("%s年%s：%s ~ %s", l.GanZhi, l.Text, shortMD(l.Start), shortMD(l.End))
+}
+
+// shortMD 把 yyyy-mm-dd 缩成 mm-dd；格式不符时原样返回。
+func shortMD(ymd string) string {
+	if len(ymd) == 10 {
+		return ymd[5:]
+	}
+	return ymd
 }
 
 func (l LeapInfo) describe() string {
@@ -75,6 +91,17 @@ func GetCalendarHint(year, month, day int) CalendarHint {
 	h.Date.YearLeap = leapInfoOfLunarYear(lunar.GetYear())
 
 	h.DSTNote = pillars.ChinaDSTNote(year, month, day)
+	h.Lunar = fmt.Sprintf("%s年%s%s", h.Date.GanZhi, h.Date.MonthText, h.Date.DayText)
+	h.Leaps = []string{}
+	for _, l := range []LeapInfo{h.YearLeap, h.Date.YearLeap} {
+		if l.Month == 0 {
+			continue
+		}
+		b := l.brief()
+		if len(h.Leaps) == 0 || h.Leaps[len(h.Leaps)-1] != b {
+			h.Leaps = append(h.Leaps, b)
+		}
+	}
 	h.Text = fmt.Sprintf("公历 %d 年：%s。所选日期为农历%s年%s%s", year, h.YearLeap.describe(), h.Date.GanZhi, h.Date.MonthText, h.Date.DayText)
 	if h.Date.IsLeapMonth {
 		h.Text += "（正是闰月）"

@@ -1,4 +1,4 @@
-// 用户页出生日期下方的历法提示：闰月提示、1986–1991 夏令时提示与案例（文案由后端 /api/calendar/info 返回）。
+// 用户页出生日期/时间下方的提示：农历一行、闰月小标签、夏令时期间的换算示例（文案由后端 /api/calendar/info 返回）。
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 const BASE = process.env.UI_BASE || 'http://127.0.0.1:3499', WORK = process.env.UI_WORK || '/tmp/tbui-work', CHROMIUM = process.env.UI_CHROMIUM || '/usr/bin/chromium';
@@ -16,13 +16,22 @@ const send = (method, params = {}) => new Promise(res => { const i = ++id; pend.
 const ev = async e => (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result?.result?.value;
 await send('Runtime.enable'); await send('Page.enable');
 await send('Page.navigate', { url: BASE + '/' }); await sleep(2500);
-const hint = async (date) => {
+const setDate = async (date) => {
   await ev(`(() => { const e = document.getElementById('birthDate'); e.value = '${date}'; e.dispatchEvent(new Event('change')); updateCalHint(); return 1; })()`);
   await sleep(1200);
-  return ev(`document.getElementById('birthPlaceCalHint').innerText.replace(/\\s+/g, ' ')`);
 };
-const inDst = await hint('1988-08-07'), outDst = await hint('1988-12-01');
-const ok1 = /1988-08-07 16:50 请填 15:50/.test(inDst) && /不考虑夏令时/.test(inDst);
-const ok2 = !/夏令时/.test(outDst);
-console.log('夏令时期间有提示与案例:', ok1, ' 期外无提示:', ok2, ' 页面错误:', JSON.stringify(errs.slice(0, 3)));
-chrome.kill(); process.exit(ok1 && ok2 && errs.length === 0 ? 0 : 1);
+const text = id => ev(`(() => { const e = document.getElementById('${id}'); return e && getComputedStyle(e).display !== 'none' ? e.innerText.replace(/\\s+/g, ' ') : ''; })()`);
+await setDate('1988-08-07');
+await ev(`(() => { const t = document.getElementById('birthTime'); t.value = '12:30'; t.dispatchEvent(new Event('change')); return 1; })()`);
+const lunarIn = await text('birthPlaceCalHint'), dstIn = await text('birthPlaceDstHint');
+await ev(`(() => { const t = document.getElementById('birthTime'); t.value = '00:20'; t.dispatchEvent(new Event('change')); return 1; })()`);
+const dstMidnight = await text('birthPlaceDstHint');
+await setDate('1988-12-01');
+const lunarOut = await text('birthPlaceCalHint'), dstOut = await text('birthPlaceDstHint');
+await setDate('1990-05-15');
+const leapTag = await text('birthPlaceCalHint');
+const ok1 = /不考虑夏令时/.test(dstIn) && /12:30/.test(dstIn) && /11:30/.test(dstIn) && /前一天 23:20/.test(dstMidnight) && /^农历 /.test(lunarIn);
+const ok2 = dstOut === '' && /^农历 /.test(lunarOut);
+const ok3 = /庚午年闰5月/.test(leapTag);
+console.log('夏令时期间有提示与换算示例:', ok1, ' 期外无提示:', ok2, ' 闰月标签:', ok3, ' 页面错误:', JSON.stringify(errs.slice(0, 3)));
+chrome.kill(); process.exit(ok1 && ok2 && ok3 && errs.length === 0 ? 0 : 1);

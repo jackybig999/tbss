@@ -24,7 +24,7 @@ tools/ui-regress/run.sh /tmp/server_new /tmp/after.json   # 重建库、灌数�
 tools/ui-regress/start.sh /tmp/server_new          # 只启动服务（供下面单项脚本用）
 node tools/ui-regress/race.mjs                     # 延迟 admin-panel.js 3 秒，已登录管理员不能被踢回登录框
 node tools/ui-regress/pwchange.mjs                 # 改密后续期，应弹“密码已变更”并退出（会真的改掉测试库超管密码，重新 seed 复位）
-node tools/ui-regress/hint.mjs                     # 出生日期下方的夏令时提示与案例
+node tools/ui-regress/hint.mjs                     # 出生日期/时间下方的提示（农历、闰月标签、夏令时换算示例）
 ```
 对比两份 `ui.mjs` 输出前，先归一化时间戳、游客哈希与 JWT，再 diff；除脚本列表（拆分文件时才会变）外应零差异。
 

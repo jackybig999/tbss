@@ -105,11 +105,19 @@ func TestCalendarEndpoints(t *testing.T) {
 	if code != 200 || !strings.Contains(text, "闰2月") || !strings.Contains(text, "正是闰月") {
 		t.Errorf("2023-04-01 应提示闰2月且正在闰月内: %d %s", code, text)
 	}
-	// 1986–1991 夏令时期间：只提示（带案例），不影响其它字段；期外不出现该字段
+	// 短字段：农历一句话、闰月简述（界面用）
+	d, _ := out["data"].(map[string]any)
+	if lunar, _ := d["lunar"].(string); lunar != "癸卯年闰二月十一" {
+		t.Errorf("2023-04-01 的 lunar 应为 癸卯年闰二月十一: %q", lunar)
+	}
+	if leaps, _ := d["leaps"].([]any); len(leaps) != 1 || !strings.HasPrefix(fmt.Sprint(leaps[0]), "癸卯年闰2月：") {
+		t.Errorf("2023-04-01 的 leaps 应只有一条癸卯年闰2月: %v", d["leaps"])
+	}
+	// 1986–1991 夏令时期间：只提示，不影响其它字段；期外不出现该字段
 	code, out = get("/api/calendar/info?year=1988&month=8&day=7")
 	note, _ := out["data"].(map[string]any)["dstNote"].(string)
-	if code != 200 || !strings.Contains(note, "1988-08-07 16:50 请填 15:50") {
-		t.Errorf("1988-08-07 应有夏令时提示和案例: %d %q", code, note)
+	if code != 200 || !(strings.Contains(note, "比标准时早 1 小时") && strings.Contains(note, "不考虑夏令时")) {
+		t.Errorf("1988-08-07 应有夏令时提示: %d %q", code, note)
 	}
 	code, out = get("/api/calendar/info?year=1988&month=12&day=1")
 	if _, has := out["data"].(map[string]any)["dstNote"]; code != 200 || has {
